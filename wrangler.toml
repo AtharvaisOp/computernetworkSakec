@@ -12,5 +12,6 @@ GOOGLE_CLIENT_ID = "REPLACE_ME.apps.googleusercontent.com"
 
 [[hyperdrive]]
 binding = "HYPERDRIVE"
-# From: npx wrangler hyperdrive create exam-planner-db --connection-string="<Render external database URL>"
+# From: npx wrangler hyperdrive create exam-planner-db --caching-disabled --connection-string="<Render external database URL>"
+# Caching must stay off: Hyperdrive would otherwise serve progress reads up to a minute stale and saves would fail.
 id = "REPLACE_WITH_HYPERDRIVE_ID"
