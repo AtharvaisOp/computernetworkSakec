@@ -1,0 +1,16 @@
+# Cloudflare Worker for the study site. `npm run build` first: dist/server/index.js holds the assets.
+# Secrets (never in this file): npx wrangler secret put GOOGLE_CLIENT_SECRET / SESSION_SECRET
+# Do not bind an R2 bucket called BUCKET here: that binding means "ChatGPT Sites" to the worker.
+name = "exam-planner"
+main = "dist/server/index.js"
+compatibility_date = "2026-12-01"
+compatibility_flags = ["nodejs_compat"]
+
+[vars]
+# Setting this switches the worker to Google sign-in. OAuth redirect URI: https://<your host>/auth/callback
+GOOGLE_CLIENT_ID = "REPLACE_ME.apps.googleusercontent.com"
+
+[[hyperdrive]]
+binding = "HYPERDRIVE"
+# From: npx wrangler hyperdrive create exam-planner-db --connection-string="<Render external database URL>"
+id = "REPLACE_WITH_HYPERDRIVE_ID"

@@ -22,9 +22,9 @@ const account=mustQuery<HTMLMetaElement>('meta[name="notebook-account"]').conten
 const storageKey=account?guestKey+':account:'+account:guestKey;
 const accountLink=$('accountLink');
 const returnPath=encodeURIComponent(location.pathname+location.hash);
-accountLink.href=(account?'/signout-with-chatgpt':'/signin-with-chatgpt')+'?return_to='+returnPath;
+accountLink.href=(account?'/auth/logout':'/auth/login')+'?return_to='+returnPath;
 accountLink.classList.toggle('signOut',Boolean(account));
-const accountLabel=account?'Sign out':'Sign in with ChatGPT';
+const accountLabel=account?'Sign out':'Sign in';
 accountLink.innerHTML=icon(account?'exit':'account')+'<span class="railLabel">'+accountLabel+'</span>';
 accountLink.title=accountLabel;accountLink.setAttribute('aria-label',accountLabel);
 let state:ProgressState={...defaults},pending:ProgressPatch={},localOK=true,sync='Checking account storage…',busy=false;
@@ -183,7 +183,7 @@ function openPage(nextPage:Page,moveFocus=false){
  const hash=page==='Flashcards'?'#flashcards/'+activeSubject+(activeSubject==='cd'?'/'+activeModule:''):page==='Exam planner'?'':activeSubject==='cn'?
   '#computer-networks'+(activeModule==='m4'?'/m4':''):'#lectures/'+activeSubject+(studyModules[activeModule].subjectId===activeSubject?'/'+activeModule:'');
  history.replaceState(null,'',location.pathname+location.search+hash);
- accountLink.href=(account?'/signout-with-chatgpt':'/signin-with-chatgpt')+'?return_to='+encodeURIComponent(location.pathname+location.search+hash);
+ accountLink.href=(account?'/auth/logout':'/auth/login')+'?return_to='+encodeURIComponent(location.pathname+location.search+hash);
  render();window.scrollTo(0,0);if(from)morphTimer(from);else animateStudyView();
  if(moveFocus){
   const heading=document.querySelector<HTMLElement>(page==='Exam planner'?'#examHeading':page==='Lecture roadmap'?'#studyWorkspace:not(.emptySubject) #moduleTitle, .emptySubject #panel h2':'#panel h1, #panel h2');

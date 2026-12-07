@@ -7,7 +7,18 @@ interface ProgressBucket {
  get(key:string):Promise<ProgressObject|null>;
  put(key:string,value:string,options:{onlyIf:Match}):Promise<{etag:string}|null>;
 }
-interface Environment {BUCKET?:ProgressBucket}
+interface Queryable {query(sql:string,params?:unknown[]):Promise<{rows:Record<string,any>[]}>}
+// Two hosts, chosen by GOOGLE_CLIENT_ID. Unset (ChatGPT Sites): the platform signs users in, sends
+// their ID in a header and binds R2 as BUCKET. Set (Cloudflare): Google sign-in, a signed cookie, and
+// progress in Postgres through Hyperdrive. The platform header is never trusted in Cloudflare mode.
+interface Environment {
+ BUCKET?:ProgressBucket;
+ GOOGLE_CLIENT_ID?:string;
+ GOOGLE_CLIENT_SECRET?:string;
+ SESSION_SECRET?:string;
+ HYPERDRIVE?:{connectionString:string};
+ DB?:Queryable; // tests: an in-process Postgres in place of Hyperdrive
+}
 type BodyResult = {status:400|413;data?:never}|{data:unknown;status?:never};
 // Build injects the assets and the same validation used by the dashboard.
 const progressByteLimit=1500000;
@@ -45,9 +56,94 @@ async function readProgressJSON(request:Request):Promise<BodyResult>{
   return {status:400};
  }finally{reader.releaseLock()}
 }
+const sessionCookie='__Host-sid',oauthCookie='__Host-oauth',sessionMs=30*86400000;
+const encoder=new TextEncoder();
+const b64url=(bytes:ArrayBuffer|Uint8Array)=>btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+const unb64url=(text:string)=>Uint8Array.from(atob(text.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0));
+const random=()=>b64url(crypto.getRandomValues(new Uint8Array(32)));
+const hmacKey=(secret:string)=>crypto.subtle.importKey('raw',encoder.encode(secret),{name:'HMAC',hash:'SHA-256'},false,['sign','verify']);
+async function sign(secret:string,value:{k:string;exp:number}&Record<string,unknown>){
+ const body=b64url(encoder.encode(JSON.stringify(value)));
+ return body+'.'+b64url(await crypto.subtle.sign('HMAC',await hmacKey(secret),encoder.encode(body)));
+}
+// `kind` stops one signed cookie (the sign-in attempt) being replayed as another (the session).
+async function unsign(secret:string,kind:string,token:string|undefined):Promise<Record<string,any>|null>{
+ const [body,mac,extra]=token?.split('.')??[];
+ if(!body||!mac||extra!==undefined)return null;
+ try{
+  if(!await crypto.subtle.verify('HMAC',await hmacKey(secret),unb64url(mac),encoder.encode(body)))return null;
+  const value=JSON.parse(new TextDecoder().decode(unb64url(body)));
+  return value?.k===kind&&typeof value.exp==='number'&&value.exp>Date.now()?value:null;
+ }catch{return null}
+}
+const readCookie=(request:Request,name:string)=>request.headers.get('cookie')?.split(/;\s*/).find(c=>c.startsWith(name+'='))?.slice(name.length+1);
+const cookie=(name:string,value:string,maxAge:number)=>`${name}=${value}; Path=/; Max-Age=${maxAge}; HttpOnly; Secure; SameSite=Lax`;
+const localPath=(value:string|null,origin:string)=>{try{const u=new URL(value||'/',origin);return u.origin===origin?u.pathname+u.search+u.hash:'/'}catch{return '/'}};
+const redirect=(to:string,...cookies:string[])=>{
+ const headers=new Headers({...safeHeaders,location:to,'cache-control':'no-store'});
+ for(const c of cookies)headers.append('set-cookie',c);
+ return new Response(null,{status:302,headers});
+};
+async function withDb<T>(env:Environment,run:(db:Queryable)=>Promise<T>):Promise<T>{
+ if(env.DB)return run(env.DB);
+ if(!env.HYPERDRIVE)throw new Error('No database binding');
+ const {Client}=(await import('pg')).default;
+ const db=new Client({connectionString:env.HYPERDRIVE.connectionString});
+ await db.connect();
+ try{return await run(db)}finally{await db.end().catch(()=>{})}
+}
+// Postgres behind the R2 interface the merge loop already uses: the row version is the ETag.
+const postgresProgress=(env:Environment):ProgressBucket=>({
+ get:user=>withDb(env,async db=>{
+  const row=(await db.query("SELECT version, json FROM progress_doc WHERE user_id=$1 AND scope='v1'",[user])).rows[0];
+  return row?{etag:String(row.version),json:async()=>row.json}:null;
+ }),
+ put:(user,value,{onlyIf})=>withDb(env,async db=>{
+  const {rows}='etagMatches' in onlyIf
+   ?await db.query("UPDATE progress_doc SET json=$2, version=version+1, updated_at=now() WHERE user_id=$1 AND scope='v1' AND version=$3 RETURNING version",[user,value,Number(onlyIf.etagMatches)])
+   :await db.query("INSERT INTO progress_doc (user_id,scope,version,json) VALUES ($1,'v1',1,$2) ON CONFLICT DO NOTHING RETURNING version",[user,value]);
+  return rows[0]?{etag:String(rows[0].version)}:null;
+ })
+});
+async function googleAuth(request:Request,url:URL,env:Environment,secret:string):Promise<Response>{
+ const back=localPath(url.searchParams.get('return_to'),url.origin),redirectUri=url.origin+'/auth/callback';
+ if(url.pathname==='/auth/logout')return redirect(back,cookie(sessionCookie,'',0));
+ if(url.pathname==='/auth/login'){
+  const state=random(),verifier=random(),nonce=random();
+  const google=new URL('https://accounts.google.com/o/oauth2/v2/auth');
+  // `openid` alone: the account is keyed by Google's opaque `sub`; no email or name is requested.
+  google.search=new URLSearchParams({client_id:env.GOOGLE_CLIENT_ID!,redirect_uri:redirectUri,response_type:'code',scope:'openid',state,nonce,
+   code_challenge:b64url(await crypto.subtle.digest('SHA-256',encoder.encode(verifier))),code_challenge_method:'S256'}).toString();
+  return redirect(google.href,cookie(oauthCookie,await sign(secret,{k:'oauth',state,verifier,nonce,back,exp:Date.now()+600000}),600));
+ }
+ const fail=(status:number)=>new Response('Sign-in did not complete. Go back and try again.',{status,headers:{...safeHeaders,'set-cookie':cookie(oauthCookie,'',0)}});
+ const attempt=await unsign(secret,'oauth',readCookie(request,oauthCookie)),code=url.searchParams.get('code');
+ if(!attempt||!code||url.searchParams.get('state')!==attempt.state)return fail(400);
+ const token=await fetch('https://oauth2.googleapis.com/token',{method:'POST',body:new URLSearchParams({code,client_id:env.GOOGLE_CLIENT_ID!,
+  client_secret:env.GOOGLE_CLIENT_SECRET??'',redirect_uri:redirectUri,grant_type:'authorization_code',code_verifier:attempt.verifier})});
+ if(!token.ok)return fail(502);
+ // The ID token comes straight from Google's token endpoint over TLS, which OIDC Core 3.1.3.7 accepts in place of a signature check.
+ let claims:Record<string,any>;
+ try{claims=JSON.parse(new TextDecoder().decode(unb64url(String((await token.json()).id_token).split('.')[1])))}catch{return fail(502)}
+ if(!['https://accounts.google.com','accounts.google.com'].includes(claims.iss)||claims.aud!==env.GOOGLE_CLIENT_ID||claims.nonce!==attempt.nonce
+  ||!(claims.exp*1000>Date.now())||typeof claims.sub!=='string'||!claims.sub)return fail(400);
+ const uid=await withDb(env,async db=>(await db.query(
+  'INSERT INTO app_user (google_sub) VALUES ($1) ON CONFLICT (google_sub) DO UPDATE SET google_sub=EXCLUDED.google_sub RETURNING id',[claims.sub])).rows[0].id);
+ return redirect(attempt.back,cookie(oauthCookie,'',0),cookie(sessionCookie,await sign(secret,{k:'sid',uid,exp:Date.now()+sessionMs}),sessionMs/1000));
+}
 export default {async fetch(request:Request,env:Environment):Promise<Response>{
  const url=new URL(request.url);
- const user=request.headers.get('oai-authenticated-user-id')||'';
+ const google=Boolean(env.GOOGLE_CLIENT_ID);
+ if(['/auth/login','/auth/logout','/auth/callback'].includes(url.pathname)){
+  if(request.method!=='GET')return new Response(null,{status:405,headers:{...safeHeaders,allow:'GET'}});
+  // ChatGPT Sites signs users in and out at its own routes.
+  if(!google)return redirect((url.pathname==='/auth/logout'?'/signout-with-chatgpt':'/signin-with-chatgpt')+'?return_to='+encodeURIComponent(localPath(url.searchParams.get('return_to'),url.origin)));
+  if(!env.SESSION_SECRET)return new Response('Sign-in is not configured',{status:503,headers:safeHeaders});
+  try{return await googleAuth(request,url,env,env.SESSION_SECRET)}catch{return new Response('Sign-in is unavailable',{status:503,headers:safeHeaders})}
+ }
+ const user:string=google
+  ?(env.SESSION_SECRET&&(await unsign(env.SESSION_SECRET,'sid',readCookie(request,sessionCookie)))?.uid)||''
+  :request.headers.get('oai-authenticated-user-id')||'';
  if(url.pathname!=='/progress'){
   if(!['GET','HEAD'].includes(request.method))return new Response(null,{status:405,headers:{...safeHeaders,allow:'GET, HEAD'}});
   const path=url.pathname==='/'?'/index.html':(assetAliases[url.pathname]??url.pathname);
@@ -63,10 +159,11 @@ export default {async fetch(request:Request,env:Environment):Promise<Response>{
 
  if(!user)return reply({error:'Sign-in required'},401);
  if(request.headers.get('X-Notebook-Account')!==encodeURIComponent(user))return reply({error:'Account changed'},409);
- if(!env.BUCKET)return reply({error:'Storage unavailable'},503);
- const objectKey='progress/v1/'+encodeURIComponent(user);
+ const store=google?(env.DB||env.HYPERDRIVE?postgresProgress(env):undefined):env.BUCKET;
+ if(!store)return reply({error:'Storage unavailable'},503);
+ const objectKey=google?user:'progress/v1/'+encodeURIComponent(user);
  try{
-  if(request.method==='GET'){const obj=await env.BUCKET.get(objectKey);return reply(migrate(obj?await obj.json():{}))}
+  if(request.method==='GET'){const obj=await store.get(objectKey);return reply(migrate(obj?await obj.json():{}))}
   if(request.method!=='PATCH')return reply({},405);
   if(request.headers.get('origin')!==url.origin)return reply({},403);
   if(request.headers.get('content-type')?.split(';',1)[0].trim().toLowerCase()!=='application/json')return reply({},415);
@@ -79,11 +176,11 @@ export default {async fetch(request:Request,env:Environment):Promise<Response>{
   for(const [key,value] of Object.entries(delta))if(key.startsWith('recall/')&&key.includes('/card/')&&value&&typeof value==='object'&&'userId' in value)
    value.userId=encodeURIComponent(user);
   for(let i=0;i<5;i++){
-   const obj=await env.BUCKET.get(objectKey);
+   const obj=await store.get(objectKey);
    const prior=migrate(obj?await obj.json():{});
    const source=prior as Record<string,unknown>|null;
    const merged=request.headers.get('X-Import-Guest')==='1'?{...delta,...source}:{...source,...delta};
-   const saved=await env.BUCKET.put(objectKey,JSON.stringify(merged),{onlyIf:obj?{etagMatches:obj.etag}:{etagDoesNotMatch:'*'}});
+   const saved=await store.put(objectKey,JSON.stringify(merged),{onlyIf:obj?{etagMatches:obj.etag}:{etagDoesNotMatch:'*'}});
    if(saved)return reply(merged)
   }return reply({},409)
  }catch{return reply({error:'Storage unavailable'},503)}
