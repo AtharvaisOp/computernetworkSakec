@@ -1,76 +1,95 @@
-// Seeds D1 from the compiled content: the same scripts the browser and Worker load today.
-// Usage: npm run build && node .build/scripts/seed/seed.cjs > .build/seed.sql
-// Apply migrations/*.sql, then .build/seed.sql, to a fresh database (plain INSERTs, run once).
+// Seeds Postgres from the compiled content: the same scripts the browser and Worker load today.
+// Which institute, branch and subject owns each content global is data in catalogue.json; modules
+// are discovered from their own subjectId. A new subject with content of the same shape needs only
+// a catalogue entry. Usage: DATABASE_URL=… node .build/scripts/db/db.cjs seed (fresh database, run once).
 import {readFileSync} from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 
-export interface Content {
-  studyModules:Record<string,StudyModule>;
-  compilerRows:CompilerLectureRow[];
-  quizCards:QuizCard[];
-  compilerContent:{concepts:RevisionConcept[];decks:RecallDeck[];quick:RecallCard[]};
-  topicNotes:Record<string,TopicNote>;
-  m4Notes:Record<string,TopicNote>;
-  examSchedule:Exam[];
+export interface Queryable {query(sql:string,params?:unknown[]):Promise<{rows:Record<string,any>[]}>}
+interface SubjectEntry {slug:string;name:string;semester?:number;quizCards?:string[];topicNotes?:string[];recallContent?:string[]}
+export interface Catalogue {
+  scripts:string[];modules:string;sourceRows:string;syllabusLabel:string;
+  institutes:{slug:string;name:string;university:string;branches:{slug:string;name:string;
+    exams?:{semester:number;from:string}[];subjects:SubjectEntry[]}[]}[];
 }
 
-const scripts=['data.js','m4-data.js','compiler-content.js','compiler-lectures.js','compiler.js','schema.js',
-  'recall-model.js','quiz-schema.js','cards.js','topic-notes.js','m4-notes.js','exams.js'];
+export const catalogue:Catalogue=JSON.parse(readFileSync(path.join(__dirname,'../../../scripts/seed/catalogue.json'),'utf8'));
 
-export function loadContent(dir=path.join(__dirname,'../../src')):Content {
+export function loadContent(dir=path.join(__dirname,'../../src'),cat=catalogue):Record<string,any> {
   const context=vm.createContext({});
-  for(const name of scripts)vm.runInContext(readFileSync(path.join(dir,name),'utf8'),context,{filename:name});
-  // A JSON round trip gives plain objects from this realm, in exactly the form D1 stores.
-  return JSON.parse(vm.runInContext(
-    'JSON.stringify({studyModules,compilerRows,quizCards,compilerContent,topicNotes,m4Notes,examSchedule})',context));
+  for(const name of cat.scripts)vm.runInContext(readFileSync(path.join(dir,name),'utf8'),context,{filename:name});
+  const names=new Set([cat.modules,cat.sourceRows,...cat.institutes.flatMap(i=>i.branches.flatMap(b=>[
+    ...(b.exams??[]).map(e=>e.from),...b.subjects.flatMap(s=>[...s.quizCards??[],...s.topicNotes??[],...s.recallContent??[]])]))]);
+  // A JSON round trip gives plain objects from this realm, in exactly the form Postgres stores.
+  return JSON.parse(vm.runInContext(`JSON.stringify({${[...names].join(',')}})`,context));
 }
 
-const literal=(v:unknown):string=>{
-  if(v==null)return 'NULL';
-  if(typeof v==='number'){
-    if(!Number.isFinite(v))throw new Error('Cannot store a non-finite number: '+v);
-    return String(v);
-  }
-  return "'"+(typeof v==='string'?v:JSON.stringify(v)).replaceAll("'","''")+"'";
-};
-const insert=(table:string,row:Record<string,unknown>)=>
-  `INSERT INTO ${table} (${Object.keys(row).join(', ')}) VALUES (${Object.values(row).map(literal).join(', ')});`;
+// Postgres jsonb rejects what JSON.stringify would silently turn into null.
+const json=(v:unknown)=>JSON.stringify(v,(_k,x)=>{
+  if(typeof x==='number'&&!Number.isFinite(x))throw new Error('Cannot store a non-finite number: '+x);
+  return x;
+});
+const num=(v:number|null|undefined)=>v==null?null:JSON.parse(json(v)) as number;
 
-export function seedSql(c:Content):string {
-  const out:string[]=[], add=(table:string,row:Record<string,unknown>)=>out.push(insert(table,row));
-  add('institute',{id:'sakec',name:'Shah & Anchor Kutchhi Engineering College',university:'University of Mumbai'});
-  // Assumption (hub AGENTS.md §8): the current subjects belong to Computer Engineering.
-  add('branch',{id:'sakec-comp',institute_id:'sakec',name:'Computer Engineering'});
-  for(const [id,name] of [['cn','Computer Networks'],['cd','Compiler Design']]){
-    // Semester V: both exams sit in the AY 2026-27 Semester V schedule (src/exams.ts).
-    add('subject',{id,branch_id:'sakec-comp',name,semester:5});
-    add('syllabus_version',{id:`sv-${id}-seed`,subject_id:id,label:'SAKEC AY 2026-27 Semester V (seeded from compiled content)',
-      source_kind:'seed',status:'published',visibility:'public',created_at:Date.UTC(2026,11,7)});
-    add('playlist',{id:`pl-${id}-seed`,syllabus_version_id:`sv-${id}-seed`,kind:'public'});
+export async function seed(db:Queryable,content:Record<string,any>,cat=catalogue):Promise<void> {
+  const id=async(sql:string,params:unknown[])=>(await db.query(sql+' RETURNING id',params)).rows[0].id as string;
+  const subjects=new Map<string,{id:string;version:string;playlist:string;entry:SubjectEntry}>();
+  const sources=new Map<string,unknown>((content[cat.sourceRows]??[]).map((row:{id:string})=>[row.id,row]));
+  await db.query('BEGIN');
+  try {
+    for(const inst of cat.institutes){
+      const institute=await id('INSERT INTO institute (slug,name,university) VALUES ($1,$2,$3)',[inst.slug,inst.name,inst.university]);
+      for(const b of inst.branches){
+        const branch=await id('INSERT INTO branch (institute_id,slug,name) VALUES ($1,$2,$3)',[institute,b.slug,b.name]);
+        for(const e of b.exams??[])for(const [i,exam] of (content[e.from] as {code:string}[]).entries())
+          await db.query('INSERT INTO exam (branch_id,semester,slug,ordinal,data) VALUES ($1,$2,$3,$4,$5)',[branch,e.semester,exam.code,i,json(exam)]);
+        for(const s of b.subjects){
+          if(subjects.has(s.slug))throw new Error(`Subject slug ${s.slug} appears twice in the catalogue`);
+          const subject=await id('INSERT INTO subject (branch_id,slug,name,semester) VALUES ($1,$2,$3,$4)',[branch,s.slug,s.name,s.semester??null]);
+          const version=await id(`INSERT INTO syllabus_version (subject_id,label,source_kind,status,visibility) VALUES ($1,$2,'seed','published','public')`,[subject,cat.syllabusLabel]);
+          const playlist=await id(`INSERT INTO playlist (syllabus_version_id,kind) VALUES ($1,'public')`,[version]);
+          subjects.set(s.slug,{id:subject,version,playlist,entry:s});
+        }
+      }
+    }
+    const topics=new Map<string,string>();  // `${subject}|${code}` → topic id
+    for(const {id:slug,subjectId,number,name,marks,sections,topics:titles,lectures:_derived,...data} of Object.values(content[cat.modules] as Record<string,StudyModule>)){
+      const s=subjects.get(subjectId);
+      if(!s)throw new Error(`Module ${slug} belongs to subject ${subjectId}, which catalogue.json does not list`);
+      const module=await id('INSERT INTO module (syllabus_version_id,slug,number,name,marks,data) VALUES ($1,$2,$3,$4,$5,$6)',[s.version,slug,number,name,num(marks),json(data)]);
+      for(const [i,title] of titles.entries())
+        topics.set(`${subjectId}|${number}.${i+1}`,await id('INSERT INTO topic (module_id,ordinal,code,title) VALUES ($1,$2,$3,$4)',[module,i,`${number}.${i+1}`,title]));
+      for(const [o,section] of sections.entries()){
+        const sec=await id('INSERT INTO playlist_section (playlist_id,module_id,ordinal,name) VALUES ($1,$2,$3,$4)',[s.playlist,module,o,section.name]);
+        for(const [i,lecture] of section.rows.entries())
+          await db.query('INSERT INTO playlist_item (playlist_id,section_id,ordinal,data,provenance) VALUES ($1,$2,$3,$4,$5)',
+            [s.playlist,sec,i,json(lecture),sources.has(lecture.uid)?json(sources.get(lecture.uid)):null]);
+      }
+    }
+    const card=(subject:string,slug:string,kind:string,deck:string|null,ordinal:number,data:unknown)=>db.query(
+      'INSERT INTO card (subject_id,slug,kind,deck_id,ordinal,data) VALUES ($1,$2,$3,$4,$5,$6)',[subject,slug,kind,deck,ordinal,json(data)]);
+    for(const [slug,{id:subject,entry}] of subjects){
+      for(const g of entry.quizCards??[])for(const [i,c] of (content[g] as QuizCard[]).entries())await card(subject,c.id,'quiz',null,i,c);
+      for(const g of entry.recallContent??[]){
+        const {decks,quick,concepts}=content[g] as {decks:RecallDeck[];quick:RecallCard[];concepts:RevisionConcept[]};
+        for(const [i,{cards,...deck}] of decks.entries()){
+          const d=await id('INSERT INTO deck (subject_id,slug,ordinal,data) VALUES ($1,$2,$3,$4)',[subject,deck.id,i,json(deck)]);
+          for(const [j,c] of cards.entries())await card(subject,c.id,'recall',d,j,c);
+        }
+        for(const [i,c] of quick.entries())await card(subject,c.id,'quick',null,i,c);
+        for(const [i,c] of concepts.entries())
+          await db.query('INSERT INTO revision_concept (subject_id,slug,ordinal,data) VALUES ($1,$2,$3,$4)',[subject,c.id,i,json(c)]);
+      }
+      for(const g of entry.topicNotes??[])for(const [code,note] of Object.entries(content[g] as Record<string,TopicNote>)){
+        const topic=topics.get(`${slug}|${code}`);
+        if(!topic)throw new Error(`Note ${g}.${code} has no topic ${code} in subject ${slug}`);
+        await db.query('INSERT INTO topic_note (topic_id,data) VALUES ($1,$2)',[topic,json(note)]);
+      }
+    }
+    await db.query('COMMIT');
+  } catch(error){
+    await db.query('ROLLBACK');
+    throw error;
   }
-  const sources=new Map(c.compilerRows.map(row=>[row.id,row]));
-  for(const {id,subjectId,number,name,marks,sections,topics,lectures,...data} of Object.values(c.studyModules)){
-    const playlist=`pl-${subjectId}-seed`;
-    add('module',{id,syllabus_version_id:`sv-${subjectId}-seed`,number,name,marks,data});
-    topics.forEach((title,i)=>add('topic',{module_id:id,ordinal:i,code:`${number}.${i+1}`,title}));
-    sections.forEach((section,s)=>{
-      add('playlist_section',{playlist_id:playlist,module_id:id,ordinal:s,name:section.name});
-      section.rows.forEach((lecture,i)=>add('playlist_item',{playlist_id:playlist,module_id:id,section_ordinal:s,ordinal:i,
-        data:lecture,provenance:sources.get(lecture.uid)??null}));
-    });
-  }
-  c.quizCards.forEach((card,i)=>add('card',{id:card.id,subject_id:'cn',kind:'quiz',ordinal:i,data:card}));
-  c.compilerContent.decks.forEach(({cards,...deck},i)=>{
-    add('deck',{id:deck.id,subject_id:'cd',ordinal:i,data:deck});
-    cards.forEach((card,j)=>add('card',{id:card.id,subject_id:'cd',kind:'recall',deck_id:deck.id,ordinal:j,data:card}));
-  });
-  c.compilerContent.quick.forEach((card,i)=>add('card',{id:card.id,subject_id:'cd',kind:'quick',ordinal:i,data:card}));
-  c.compilerContent.concepts.forEach((concept,i)=>add('revision_concept',{id:concept.id,subject_id:'cd',ordinal:i,data:concept}));
-  for(const [module_id,notes] of [['m3',c.topicNotes],['m4',c.m4Notes]] as const)
-    for(const [code,note] of Object.entries(notes))add('topic_note',{module_id,code,data:note});
-  c.examSchedule.forEach((exam,i)=>add('exam',{code:exam.code,ordinal:i,data:exam}));
-  return out.join('\n')+'\n';
 }
-
-if(require.main===module)process.stdout.write(seedSql(loadContent()));
