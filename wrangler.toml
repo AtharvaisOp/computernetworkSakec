@@ -16,4 +16,4 @@ GOOGLE_CLIENT_ID = "343557297337-a8dmk61jncfvmu7ekqedlej4qukdd5ch.apps.googleuse
 binding = "HYPERDRIVE"
 # From: npx wrangler hyperdrive create exam-planner-db --caching-disabled --connection-string="<Render external database URL>"
 # Caching must stay off: Hyperdrive would otherwise serve progress reads up to a minute stale and saves would fail.
-id = "REPLACE_WITH_HYPERDRIVE_ID"
+id = "74a21a2b88b844df8ec725fb357d5745"  # exam-planner-db, caching disabled
