@@ -3277,17 +3277,17 @@ async function withDb(env, run) {
     }
 }
 // Postgres behind the R2 interface the merge loop already uses: the row version is the ETag.
-const postgresProgress = (env) => ({
-    get: user => withDb(env, async (db) => {
+const postgresProgress = (db) => ({
+    get: async (user) => {
         const row = (await db.query("SELECT version, json FROM progress_doc WHERE user_id=$1 AND scope='v1'", [user])).rows[0];
         return row ? { etag: String(row.version), json: async () => row.json } : null;
-    }),
-    put: (user, value, { onlyIf }) => withDb(env, async (db) => {
+    },
+    put: async (user, value, { onlyIf }) => {
         const { rows } = 'etagMatches' in onlyIf
             ? await db.query("UPDATE progress_doc SET json=$2, version=version+1, updated_at=now() WHERE user_id=$1 AND scope='v1' AND version=$3 RETURNING version", [user, value, Number(onlyIf.etagMatches)])
             : await db.query("INSERT INTO progress_doc (user_id,scope,version,json) VALUES ($1,'v1',1,$2) ON CONFLICT DO NOTHING RETURNING version", [user, value]);
         return rows[0] ? { etag: String(rows[0].version) } : null;
-    })
+    }
 });
 async function googleAuth(request, url, env, secret) {
     const back = localPath(url.searchParams.get('return_to'), url.origin), redirectUri = url.origin + '/auth/callback';
@@ -3362,11 +3362,8 @@ export default { async fetch(request, env) {
             return reply({ error: 'Sign-in required' }, 401);
         if (request.headers.get('X-Notebook-Account') !== encodeURIComponent(user))
             return reply({ error: 'Account changed' }, 409);
-        const store = google ? (env.DB || env.HYPERDRIVE ? postgresProgress(env) : undefined) : env.BUCKET;
-        if (!store)
-            return reply({ error: 'Storage unavailable' }, 503);
         const objectKey = google ? user : 'progress/v1/' + encodeURIComponent(user);
-        try {
+        const handle = async (store) => {
             if (request.method === 'GET') {
                 const obj = await store.get(objectKey);
                 return reply(migrate(obj ? await obj.json() : {}));
@@ -3399,6 +3396,12 @@ export default { async fetch(request, env) {
                     return reply(merged);
             }
             return reply({}, 409);
+        };
+        try {
+            // One database connection for the whole request, merge retries included.
+            if (google)
+                return env.DB || env.HYPERDRIVE ? await withDb(env, db => handle(postgresProgress(db))) : reply({ error: 'Storage unavailable' }, 503);
+            return env.BUCKET ? await handle(env.BUCKET) : reply({ error: 'Storage unavailable' }, 503);
         }
         catch {
             return reply({ error: 'Storage unavailable' }, 503);
