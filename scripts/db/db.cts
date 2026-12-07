@@ -35,10 +35,16 @@ export async function migrate(db:Queryable&{exec?(sql:string):Promise<unknown>})
 
 export interface Backup {migrations:string[];tables:Record<string,unknown[]>}
 
+// One snapshot, so rows written while the backup runs can't leave a child without its parent.
 export async function backup(db:Queryable):Promise<Backup> {
-  const out:Backup={migrations:(await db.query('SELECT name FROM schema_migration ORDER BY name')).rows.map(r=>r.name),tables:{}};
-  for(const t of tables)out.tables[t]=(await db.query(`SELECT coalesce(json_agg(t),'[]') AS rows FROM ${t} t`)).rows[0].rows;
-  return out;
+  await db.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+  try {
+    const out:Backup={migrations:(await db.query('SELECT name FROM schema_migration ORDER BY name')).rows.map(r=>r.name),tables:{}};
+    for(const t of tables)out.tables[t]=(await db.query(`SELECT coalesce(json_agg(t),'[]') AS rows FROM ${t} t`)).rows[0].rows;
+    return out;
+  } finally {
+    await db.query('COMMIT');
+  }
 }
 
 // Restores into a database that has the same migrations applied and no rows yet.
