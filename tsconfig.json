@@ -11,5 +11,5 @@
     "rootDir": ".",
     "outDir": ".build"
   },
-  "include": ["src/**/*.ts", "build.mts", "worker.mts", "test/**/*.cts"]
+  "include": ["src/**/*.ts", "build.mts", "worker.mts", "test/**/*.cts", "scripts/**/*.cts"]
 }
