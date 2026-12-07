@@ -8,7 +8,8 @@ compatibility_flags = ["nodejs_compat"]
 
 [vars]
 # Setting this switches the worker to Google sign-in. Google Cloud project exam-planner-517019, client "exam-planner-worker".
-# Its redirect URIs must list https://<your host>/auth/callback (only http://localhost:8787/auth/callback so far).
+# Registered redirect URIs: https://exam-planner.atharvaghuge2006.workers.dev/auth/callback and http://localhost:8787/auth/callback.
+# A custom domain or a renamed worker needs its own /auth/callback added there.
 GOOGLE_CLIENT_ID = "343557297337-a8dmk61jncfvmu7ekqedlej4qukdd5ch.apps.googleusercontent.com"
 
 [[hyperdrive]]
