@@ -1,0 +1,19 @@
+# Cloudflare Worker for the study site. `npm run build` first: dist/server/index.js holds the assets.
+# Secrets (never in this file): npx wrangler secret put GOOGLE_CLIENT_SECRET / SESSION_SECRET
+# Do not bind an R2 bucket called BUCKET here: that binding means "ChatGPT Sites" to the worker.
+name = "exam-planner"
+main = "dist/server/index.js"
+compatibility_date = "2026-12-01"
+compatibility_flags = ["nodejs_compat"]
+
+[vars]
+# Setting this switches the worker to Google sign-in. Google Cloud project exam-planner-517019, client "exam-planner-worker".
+# Registered redirect URIs: https://exam-planner.atharvaghuge2006.workers.dev/auth/callback and http://localhost:8787/auth/callback.
+# A custom domain or a renamed worker needs its own /auth/callback added there.
+GOOGLE_CLIENT_ID = "343557297337-a8dmk61jncfvmu7ekqedlej4qukdd5ch.apps.googleusercontent.com"
+
+[[hyperdrive]]
+binding = "HYPERDRIVE"
+# From: npx wrangler hyperdrive create exam-planner-db --caching-disabled --connection-string="<Render external database URL>"
+# Caching must stay off: Hyperdrive would otherwise serve progress reads up to a minute stale and saves would fail.
+id = "74a21a2b88b844df8ec725fb357d5745"  # exam-planner-db, caching disabled
