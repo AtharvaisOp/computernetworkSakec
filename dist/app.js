@@ -360,7 +360,7 @@ studyButton.onclick = (() => {
     }
 });
 let selectedDeadline = '';
-mountSyllabusPage($('syllabusPage'), () => buildConceptIndex(studyModules, compilerContent.concepts, 'cd'), studyModules);
+mountSyllabusPage($('syllabusPage'), () => buildConceptIndex(studyModules, compilerContent.concepts, 'cd'), studyModules, account);
 const examPlannerView = mountExamPlanner($('examPlanner'), () => selectedDeadline, code => {
     selectedDeadline = code;
     examPlannerView.update();
