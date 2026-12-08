@@ -83,6 +83,15 @@ test('progress is stored per signed-in user in Postgres; platform headers and fo
  assert.equal((await send(`__Host-sid=${b64url(forged)}.${mac}`,'GET')).status,401);
 });
 
+test('sign-in reports "not configured" instead of sending users to Google when a secret is missing', async () => {
+ const {worker,env}=await setup();
+ for(const missing of ['GOOGLE_CLIENT_SECRET','SESSION_SECRET']){
+  const r=await worker.fetch(new Request(origin+'/auth/login',{redirect:'manual'}),{...env,[missing]:undefined});
+  assert.equal(r.status,503,missing);
+  assert.equal(await r.text(),'Sign-in is not configured');
+ }
+});
+
 test('logout clears the session, return paths stay on this site, and ChatGPT Sites keeps its own routes', async () => {
  const {get}=await setup();
  const out=await get('/auth/logout?return_to=/m4');
