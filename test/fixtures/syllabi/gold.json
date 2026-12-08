@@ -1,0 +1,93 @@
+{
+ "_source": "Hand-labelled from the University of Mumbai TE Computer Engineering Rev-2019 'C' scheme syllabus (Sem V: CSC501-504, Sem VI: CSC601), text extracted with pdftotext -raw. Topic text is compared as word tokens, so spacing and punctuation do not count.",
+ "tcs": [
+  {"n":1,"title":"Basic Concepts and Finite Automata","hours":9,"topics":[
+   {"code":"1.1","text":"Importance of TCS, Alphabets, Strings, Languages, Closure properties, Finite Automata (FA) and Finite State machine (FSM)."},
+   {"code":"1.2","text":"Deterministic Finite Automata (DFA) and Nondeterministic Finite Automata (NFA): Definitions, transition diagrams and Language recognizers, Equivalence between NFA with and without - transitions, NFA to DFA Conversion, Minimization of DFA, FSM with output: Moore and Mealy machines, Applications and limitations of FA."}]},
+  {"n":2,"title":"Regular Expressions and Languages","hours":7,"topics":[
+   {"code":"2.1","text":"Regular Expression (RE),Equivalence of RE and FA, Arden`s Theorem, RE Applications"},
+   {"code":"2.2","text":"Regular Language (RL), Closure properties of RLs, Decision properties of RLs, Pumping lemma for RLs."}]},
+  {"n":3,"title":"Grammars","hours":8,"topics":[
+   {"code":"3.1","text":"Grammars and Chomsky hierarchy"},
+   {"code":"3.2","text":"Regular Grammar (RG), Equivalence of Left and Right linear grammar, Equivalence of RG and FA."},
+   {"code":"3.3","text":"Context Free Grammars (CFG) Definition, Sentential forms, Leftmost and Rightmost derivations, Parse tree, Ambiguity, Simplification and Applications, Normal Forms: Chomsky Normal Forms (CNF) and Greibach Normal Forms (GNF), Context Free language (CFL) - Pumping lemma, Closure properties."}]},
+  {"n":4,"title":"Pushdown Automata(PDA)","hours":4,"topics":[
+   {"code":"4.1","text":"Definition, Language of PDA,PDA as generator, decider and acceptor of CFG, Deterministic PDA , Non-Deterministic PDA, Application of PDA."}]},
+  {"n":5,"title":"Turing Machine (TM)","hours":9,"topics":[
+   {"code":"5.1","text":"Definition, Design of TM as generator, decider and acceptor, Variants of TM: Multitrack, Multitape, Universal TM, Applications, Power and Limitations of TMs."}]},
+  {"n":6,"title":"Undecidability","hours":2,"topics":[
+   {"code":"6.1","text":"Decidability and Undecidability, Recursive and Recursively Enumerable Languages, Halting Problem, Rice`s Theorem, Post Correspondence Problem."}]}
+ ],
+ "se": [
+  {"n":1,"title":"Introduction To Software Engineering and Process Models","hours":7,"topics":[
+   {"code":"1.1","text":"Software Engineering-process framework, the Capability Maturity Model (CMM), Advanced Trends in Software Engineering"},
+   {"code":"1.2","text":"Prescriptive Process Models: The Waterfall, Incremental Process Models, Evolutionary Process Models: RAD & Spiral"},
+   {"code":"1.3","text":"Agile process model: Extreme Programming (XP), Scrum, Kanban"}]},
+  {"n":2,"title":"Software Requirements Analysis and Modeling","hours":4,"topics":[
+   {"code":"2.1","text":"Requirement Engineering, Requirement Modeling, Data flow diagram, Scenario based model"},
+   {"code":"2.2","text":"Software Requirement Specification document format(IEEE)"}]},
+  {"n":3,"title":"Software Estimation Metrics","hours":7,"topics":[
+   {"code":"3.1","text":"Software Metrics, Software Project Estimation (LOC, FP, COCOMO II )"},
+   {"code":"3.2","text":"Project Scheduling & Tracking"}]},
+  {"n":4,"title":"Software Design","hours":7,"topics":[
+   {"code":"4.1","text":"Design Principles & Concepts"},
+   {"code":"4.2","text":"Effective Modular Design, Cohesion and Coupling, Architectural design"}]},
+  {"n":5,"title":"Software Testing","hours":7,"topics":[
+   {"code":"5.1","text":"Unit testing, Integration testing,Validation testing, System testing"},
+   {"code":"5.2","text":"Testing Techniques, white-box testing: Basis path, Control structure testing black-box testing: Graph based, Equivalence, Boundary Value"},
+   {"code":"5.3","text":"Types of Software Maintenance, Re-Engineering, Reverse Engineering"}]},
+  {"n":6,"title":"Software Configuration Management, Quality Assurance and Maintenance","hours":7,"topics":[
+   {"code":"6.1","text":"Risk Analysis & Management: Risk Mitigation, Monitoring and Management Plan (RMMM)."},
+   {"code":"6.2","text":"Quality Concepts and Software Quality assurance Metrics, Formal Technical Reviews, Software Reliability"},
+   {"code":"6.3","text":"The Software Configuration Management (SCM) ,Version Control and Change Control"}]}
+ ],
+ "cn": [
+  {"n":1,"title":"Introduction to Networking","hours":4,"topics":[
+   {"code":"1.1","text":"Introduction to computer network, network application, network software and hardware components (Interconnection networking devices), Network topology, protocol hierarchies, design issues for the layers, connection oriented and connectionless services"},
+   {"code":"1.2","text":"Reference models: Layer details of OSI, TCP/IP models. Communication between layers."}]},
+  {"n":2,"title":"Physical Layer","hours":3,"topics":[
+   {"code":"2.1","text":"Introduction to Communication Electromagnetic Spectrum"},
+   {"code":"2.2","text":"Guided Transmission Media: Twisted pair, Coaxial, Fiber optics."}]},
+  {"n":3,"title":"Data Link Layer","hours":8,"topics":[
+   {"code":"3.1","text":"DLL Design Issues (Services, Framing, Error Control, Flow Control), Error Detection and Correction(Hamming Code, CRC, Checksum) , Elementary Data Link protocols , Stop and Wait, Sliding Window(Go Back N, Selective Repeat)"},
+   {"code":"3.2","text":"Medium Access Control sublayer Channel Allocation problem, Multiple access Protocol( Aloha, Carrier Sense Multiple Access (CSMA/CD)"}]},
+  {"n":4,"title":"Network layer","hours":12,"topics":[
+   {"code":"4.1","text":"Network Layer design issues, Communication Primitives: Unicast, Multicast, Broadcast. IPv4 Addressing (classfull and classless), Subnetting, Supernetting design problems ,IPv4 Protocol, Network Address Translation (NAT), IPv6"},
+   {"code":"4.2","text":"Routing algorithms : Shortest Path (Dijkastra`s), Link state routing, Distance Vector Routing"},
+   {"code":"4.3","text":"Protocols - ARP,RARP, ICMP, IGMP"},
+   {"code":"4.4","text":"Congestion control algorithms: Open loop congestion control, Closed loop congestion control, QoS parameters, Token & Leaky bucket algorithms"}]},
+  {"n":5,"title":"Transport Layer","hours":6,"topics":[
+   {"code":"5.1","text":"The Transport Service: Transport service primitives, Berkeley Sockets, Connection management (Handshake), UDP, TCP, TCP state transition, TCP timers"},
+   {"code":"5.2","text":"TCP Flow control (sliding Window), TCP Congestion Control: Slow Start"}]},
+  {"n":6,"title":"Application Layer","hours":6,"topics":[
+   {"code":"6.1","text":"DNS: Name Space, Resource Record and Types of Name Server. HTTP, SMTP, Telnet, FTP, DHCP"}]}
+ ],
+ "dwm": [
+  {"n":1,"title":"Data Warehousing Fundamentals","hours":8,"topics":[
+   {"code":null,"text":"Introduction to Data Warehouse, Data warehouse architecture, Data warehouse versus Data Marts, E-R Modeling versus Dimensional Modeling, Information Package Diagram, Data Warehouse Schemas; Star Schema, Snowflake Schema, Factless Fact Table, Fact Constellation Schema. Update to the dimension tables. Major steps in ETL process, OLTP versus OLAP, OLAP operations: Slice, Dice, Rollup, Drilldown and Pivot."}]},
+  {"n":2,"title":"Introduction to Data Mining, Data Exploration and Data Pre-processing","hours":8,"topics":[
+   {"code":null,"text":"Data Mining Task Primitives, Architecture, KDD process, Issues in Data Mining, Applications of Data Mining, Data Exploration: Types of Attributes, Statistical Description of Data, Data Visualization, Data Preprocessing: Descriptive data summarization, Cleaning, Integration & transformation, Data reduction, Data Discretization and Concept hierarchy generation."}]},
+  {"n":3,"title":"Classification","hours":6,"topics":[
+   {"code":null,"text":"Basic Concepts, Decision Tree Induction, Naive Bayesian Classification, Accuracy and Error measures, Evaluating the Accuracy of a Classifier: Holdout & Random Subsampling, Cross Validation, Bootstrap."}]},
+  {"n":4,"title":"Clustering","hours":6,"topics":[
+   {"code":null,"text":"Types of data in Cluster analysis, Partitioning Methods (k-Means, k-Medoids), Hierarchical Methods (Agglomerative, Divisive)."}]},
+  {"n":5,"title":"Mining frequent patterns and associations","hours":6,"topics":[
+   {"code":null,"text":"Market Basket Analysis, Frequent Item sets, Closed Item sets, and Association Rule, Frequent Pattern Mining, Apriori Algorithm, Association Rule Generation, Improving the Efficiency of Apriori, Mining Frequent Itemsets without candidate generation, Introduction to Mining Multilevel Association Rules and Mining Multidimensional Association Rules."}]},
+  {"n":6,"title":"Web Mining","hours":5,"topics":[
+   {"code":null,"text":"Introduction, Web Content Mining: Crawlers, Harvest System, Virtual Web View, Personalization, Web Structure Mining: Page Rank, Clever, Web Usage Mining."}]}
+ ],
+ "spcc": [
+  {"n":1,"title":"Introduction to System Software","hours":2,"topics":[
+   {"code":"1.1","text":"Concept of System Software, Goals of system software, system program and system programming, Introduction to various system programs such as Assembler, Macro processor, Loader, Linker, Compiler, Interpreter, Device Drivers, Operating system, Editors, Debuggers."}]},
+  {"n":2,"title":"Assemblers","hours":7,"topics":[
+   {"code":"2.1","text":"Elements of Assembly Language programming, Assembly scheme, pass structure of assembler, Assembler Design: Two pass assembler Design and single pass Assembler Design for X86 processor, data structures used."}]},
+  {"n":3,"title":"Macros and Macro Processor","hours":6,"topics":[
+   {"code":"3.1","text":"Introduction, Macro definition and call, Features of Macro facility: Simple, parameterized, conditional and nested. Design of Two pass macro processor, data structures used."}]},
+  {"n":4,"title":"Loaders and Linkers","hours":6,"topics":[
+   {"code":"4.1","text":"Introduction, functions of loaders, Relocation and Linking concept, Different loading schemes: Relocating loader, Direct Linking Loader, Dynamic linking and loading."}]},
+  {"n":5,"title":"Compilers: Analysis Phase","hours":10,"topics":[
+   {"code":"5.1","text":"Introduction to compilers, Phases of compilers: Lexical Analysis- Role of Finite State Automata in Lexical Analysis, Design of Lexical analyzer, data structures used. Syntax Analysis- Role of Context Free Grammar in Syntax analysis, Types of Parsers: Top down parser- LL(1), Bottom up parser- SR Parser, Operator precedence parser, SLR. Semantic Analysis, Syntax directed definitions."}]},
+  {"n":6,"title":"Compilers: Synthesis phase","hours":8,"topics":[
+   {"code":"6.1","text":"Intermediate Code Generation: Types of Intermediate codes: Syntax tree, Postfix notation, three address codes: Triples and Quadruples, indirect triple. Code Optimization: Need and sources of optimization, Code optimization techniques: Machine Dependent and Machine Independent. Code Generation: Issues in the design of code generator, code generation algorithm. Basic block and flow graph."}]}
+ ]
+}
