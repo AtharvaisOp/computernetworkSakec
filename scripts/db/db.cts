@@ -9,7 +9,7 @@ const migrations=path.join(__dirname,'../../../migrations');
 
 // Parents before children, so restore can insert in this order. The test checks it lists every table.
 export const tables=['app_user','institute','branch','subject','syllabus_version','module','topic','playlist',
-  'playlist_section','playlist_item','deck','card','revision_concept','topic_note','exam','progress_doc','review_log'];
+  'playlist_section','playlist_item','deck','card','revision_concept','topic_note','exam','progress_doc','review_log','saved_syllabus'];
 
 // pg runs a multi-statement string through query(); PGlite (tests) needs exec() for that.
 export async function migrate(db:Queryable&{exec?(sql:string):Promise<unknown>}):Promise<string[]> {

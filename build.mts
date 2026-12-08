@@ -16,5 +16,5 @@ await mkdir('dist/resolve',{recursive:true});
 for(const [path,body] of Object.entries(assets))await writeFile('dist'+path,body);
 await mkdir('dist/server',{recursive:true});
 await mkdir('dist/.openai',{recursive:true});
-await writeFile('dist/server/index.js',['const assets='+JSON.stringify(assets)+';const assetAliases='+JSON.stringify(assetAliases)+';',assets['/data.js'],assets['/m4-data.js'],assets['/compiler-content.js'],assets['/compiler-lectures.js'],assets['/compiler.js'],assets['/schema.js'],assets['/recall-model.js'],assets['/quiz-schema.js'],await readFile('.build/worker.mjs','utf8')].join('\n'));
+await writeFile('dist/server/index.js',['const assets='+JSON.stringify(assets)+';const assetAliases='+JSON.stringify(assetAliases)+';',assets['/data.js'],assets['/m4-data.js'],assets['/compiler-content.js'],assets['/compiler-lectures.js'],assets['/compiler.js'],assets['/schema.js'],assets['/recall-model.js'],assets['/quiz-schema.js'],assets['/resolve/index-format.js'],assets['/resolve/match.js'],await readFile('.build/worker.mjs','utf8')].join('\n'));
 await copyFile('.openai/hosting.json','dist/.openai/hosting.json');

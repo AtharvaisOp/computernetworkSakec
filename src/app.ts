@@ -212,7 +212,7 @@ studyButton.onclick=(()=>{
  if(heading){heading.tabIndex=-1;heading.focus({preventScroll:true})}
 });
 let selectedDeadline='';
-mountSyllabusPage($('syllabusPage'),()=>buildConceptIndex(studyModules,compilerContent.concepts,'cd'),studyModules);
+mountSyllabusPage($('syllabusPage'),()=>buildConceptIndex(studyModules,compilerContent.concepts,'cd'),studyModules,account);
 const examPlannerView=mountExamPlanner($('examPlanner'),()=>selectedDeadline,code=>{
  selectedDeadline=code;examPlannerView.update();studyTimer.update();
 });
