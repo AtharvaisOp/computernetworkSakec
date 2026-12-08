@@ -35,7 +35,7 @@ const pagePolicy=[
  "form-action 'none'"
 ].join('; ');
 const safeHeaders={'x-content-type-options':'nosniff','referrer-policy':'strict-origin-when-cross-origin'};
-async function readProgressJSON(request:Request):Promise<BodyResult>{
+async function readProgressJSON(request:Request,limit=progressByteLimit):Promise<BodyResult>{
  const reader=request.body?.getReader();
  if(!reader)return {status:400};
  const decoder=new TextDecoder('utf-8',{fatal:true});
@@ -45,7 +45,7 @@ async function readProgressJSON(request:Request):Promise<BodyResult>{
    const {value,done}=await reader.read();
    if(done)break;
    bytes+=value.byteLength;
-   if(bytes>progressByteLimit){
+   if(bytes>limit){
     await reader.cancel().catch(()=>{});
     return {status:413};
    }
@@ -58,6 +58,47 @@ async function readProgressJSON(request:Request):Promise<BodyResult>{
  }finally{reader.releaseLock()}
 }
 const sessionCookie='__Host-sid',oauthCookie='__Host-oauth',sessionMs=30*86400000;
+const syllabusByteLimit=300000,syllabusSaveLimit=20;
+let syllabusIndex:ConceptIndex|null=null;
+// Keeps only the report fields validResolutionReport checked, so nothing unvalidated is stored.
+const cleanReport=(r:ResolutionReport):ResolutionReport=>({version:1,modules:r.modules,topics:r.topics,warnings:[...r.warnings],
+ counts:{resolved:r.counts.resolved,ambiguous:r.counts.ambiguous,unknown:r.counts.unknown},
+ items:r.items.map(i=>({module:i.module,code:i.code,phrase:i.phrase,status:i.status,matches:i.matches.map(m=>({id:m.id,score:m.score,coverage:m.coverage}))}))});
+/** Saved syllabi (WS-D): a signed-in student's resolution reports, Cloudflare mode only. */
+async function savedSyllabi(request:Request,url:URL,env:Environment,user:string):Promise<Response>{
+ const reply=(value:unknown,status=200)=>Response.json(value,{status,headers:{...safeHeaders,'cache-control':'private, no-store'}});
+ if(!user)return reply({error:'Sign-in required'},401);
+ if(request.headers.get('X-Notebook-Account')!==encodeURIComponent(user))return reply({error:'Account changed'},409);
+ if(request.method!=='GET'&&request.headers.get('origin')!==url.origin)return reply({},403);
+ if(!env.DB&&!env.HYPERDRIVE)return reply({error:'Storage unavailable'},503);
+ const id=url.pathname==='/syllabi'?null:url.pathname.slice('/syllabi/'.length);
+ let body:unknown;
+ if(id===null&&request.method==='POST'){
+  if(request.headers.get('content-type')?.split(';',1)[0].trim().toLowerCase()!=='application/json')return reply({},415);
+  if(Number(request.headers.get('content-length')??0)>syllabusByteLimit)return reply({},413);
+  const read=await readProgressJSON(request,syllabusByteLimit);
+  if(read.status)return reply({},read.status);
+  const {title,report}=(read.data??{}) as {title?:unknown;report?:unknown};
+  syllabusIndex??=buildConceptIndex(studyModules,compilerContent.concepts,'cd');
+  if(typeof title!=='string'||!title.trim()||title.trim().length>80||!validResolutionReport(report,syllabusIndex))return reply({error:'Invalid syllabus'},400);
+  body=[title.trim(),JSON.stringify(cleanReport(report))];
+ }
+ try{return await withDb(env,async db=>{
+  if(id===null&&request.method==='GET')return reply((await db.query(
+   'SELECT id, title, report, created_at FROM saved_syllabus WHERE user_id=$1 ORDER BY created_at DESC',[user])).rows
+   .map(r=>({id:r.id,title:r.title,report:r.report,savedAt:new Date(r.created_at).toISOString()})));
+  if(id===null&&request.method==='POST'){
+   // shortcut: the per-user cap is checked in the same statement but not locked, so racing saves can pass it by one or two; fine for a soft cap.
+   const row=(await db.query(`INSERT INTO saved_syllabus (user_id, title, report)
+    SELECT $1, $2, $3::jsonb WHERE (SELECT count(*) FROM saved_syllabus WHERE user_id=$1) < $4 RETURNING id`,[user,...body as string[],syllabusSaveLimit])).rows[0];
+   return row?reply({id:row.id},201):reply({error:'You can keep '+syllabusSaveLimit+' saved syllabi; delete one first.'},409);
+  }
+  if(id&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id)&&request.method==='DELETE')
+   return (await db.query('DELETE FROM saved_syllabus WHERE id=$1 AND user_id=$2 RETURNING id',[id,user])).rows.length
+    ?new Response(null,{status:204,headers:safeHeaders}):reply({error:'Not found'},404);
+  return reply({},id&&request.method!=='DELETE'?405:404);
+ })}catch{return reply({error:'Storage unavailable'},503)}
+}
 const encoder=new TextEncoder();
 const b64url=(bytes:ArrayBuffer|Uint8Array)=>btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
 const unb64url=(text:string)=>Uint8Array.from(atob(text.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0));
@@ -153,6 +194,8 @@ export default {async fetch(request:Request,env:Environment):Promise<Response>{
  const user:string=google
   ?(env.SESSION_SECRET&&(await unsign(env.SESSION_SECRET,'sid',readCookie(request,sessionCookie)))?.uid)||''
   :request.headers.get('oai-authenticated-user-id')||'';
+ // Saved syllabi need Postgres, so ChatGPT Sites mode serves them as unknown paths.
+ if(google&&(url.pathname==='/syllabi'||url.pathname.startsWith('/syllabi/')))return savedSyllabi(request,url,env,user);
  if(url.pathname!=='/progress'){
   if(!['GET','HEAD'].includes(request.method))return new Response(null,{status:405,headers:{...safeHeaders,allow:'GET, HEAD'}});
   const path=url.pathname==='/'?'/index.html':(assetAliases[url.pathname]??url.pathname);

@@ -49,26 +49,101 @@ function syllabusReportHTML(report, index, modules) {
             + (i.status === 'resolved' ? ': ' + where(i.matches[0].id) : i.status === 'ambiguous' ? ': ' + i.matches.map(m => where(m.id)).join(' / ') : '')
             + '</small></div>').join('') + '</div>').join('');
 }
-function mountSyllabusPage(root, getIndex, modules) {
+function syllabusSavedHTML(saved) {
+    return saved.map(s => '<div class="setting syllabusItem"><span><b>' + syllabusEsc(s.title) + '</b> <small class="muted">' + syllabusEsc(new Date(s.savedAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }))
+        + ' · ' + s.report.counts.resolved + ' matched, ' + s.report.counts.ambiguous + ' to choose, ' + s.report.counts.unknown + ' not on site</small></span>'
+        + '<span class="syllabusActions"><button type="button" data-open="' + syllabusEsc(s.id) + '">Open</button><button type="button" data-delete="' + syllabusEsc(s.id) + '" aria-label="Delete ' + syllabusEsc(s.title) + '">Delete</button></span></div>').join('');
+}
+function mountSyllabusPage(root, getIndex, modules, account) {
     root.innerHTML = '<div class="eyebrow"><span class="tick"></span> MY SYLLABUS</div><h1 id="syllabusHeading">Map your syllabus</h1>'
-        + '<p class="sub">Paste one subject\'s syllabus or choose its PDF. It is read on this device and never uploaded. Each topic is matched to the lectures and notes already on this site.</p>'
+        + '<p class="sub">Paste one subject\'s syllabus or choose its PDF. It is read on this device, and nothing is sent anywhere unless you save the result to your account. Each topic is matched to the lectures and notes already on this site.</p>'
         + '<div class="block syllabusInput"><label for="syllabusText">Syllabus text</label>'
         + '<textarea id="syllabusText" rows="10" spellcheck="false" placeholder="Module   Content   Hrs&#10;1 Introduction to Networking 4&#10;1.1 Network topology, protocol hierarchies, ..."></textarea>'
         + '<div class="syllabusActions"><label class="fileButton">Choose PDF<input id="syllabusFile" type="file" accept="application/pdf,.pdf"></label>'
         + '<button id="syllabusRun" type="button">Match topics</button></div></div>'
-        + '<p id="syllabusStatus" class="info" role="status" aria-live="polite"></p><div id="syllabusReport"></div>';
+        + '<p id="syllabusStatus" class="info" role="status" aria-live="polite"></p>'
+        + '<div id="syllabusSave" class="block syllabusInput" hidden><label for="syllabusTitle">Save this result to your account</label>'
+        + '<div class="syllabusActions"><input id="syllabusTitle" maxlength="80" autocomplete="off" placeholder="e.g. Computer Network, Sem 5"><button id="syllabusSaveButton" type="button">Save</button></div>'
+        + '<small class="muted">Saves the topics and matches below, not your file or pasted text.</small></div>'
+        + '<div id="syllabusReport"></div><section id="syllabusSaved" hidden><div class="panelHead"><h2>Saved syllabi</h2></div><div id="syllabusSavedList" class="block"></div></section>';
     const text = mustQuery('#syllabusText', root), file = mustQuery('#syllabusFile', root);
     const status = mustQuery('#syllabusStatus', root), out = mustQuery('#syllabusReport', root);
+    const saveBox = mustQuery('#syllabusSave', root), title = mustQuery('#syllabusTitle', root);
+    const savedBox = mustQuery('#syllabusSaved', root), savedList = mustQuery('#syllabusSavedList', root);
+    let current = null, saved = [];
+    const api = (method, path, body) => fetch(path, { method, credentials: 'same-origin',
+        headers: { 'X-Notebook-Account': account, ...(body ? { 'Content-Type': 'application/json' } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) });
+    const show = (report) => { const index = getIndex(); out.innerHTML = syllabusReportHTML(report, index, modules); };
+    const loadSaved = async () => {
+        if (!account)
+            return;
+        try {
+            const res = await api('GET', '/syllabi');
+            if (!res.ok)
+                return; // ChatGPT Sites mode has no saved syllabi.
+            saved = await res.json();
+            savedList.innerHTML = syllabusSavedHTML(saved);
+            savedBox.hidden = !saved.length;
+        }
+        catch { }
+    };
     const run = () => {
         if (!text.value.trim()) {
             status.textContent = 'Paste the syllabus text or choose a PDF first.';
             out.replaceChildren();
+            saveBox.hidden = true;
+            current = null;
             return;
         }
-        const index = getIndex();
-        out.innerHTML = syllabusReportHTML(resolveSyllabus(text.value, index), index, modules);
-        status.textContent = 'Done. Nothing left this device.';
+        current = resolveSyllabus(text.value, getIndex());
+        show(current);
+        saveBox.hidden = !account;
+        status.textContent = 'Done. Nothing left this device.' + (account ? '' : ' Sign in to save results.');
     };
+    mustQuery('#syllabusSaveButton', root).onclick = async () => {
+        if (!current)
+            return;
+        if (!title.value.trim()) {
+            status.textContent = 'Give this syllabus a name to save it.';
+            title.focus();
+            return;
+        }
+        status.textContent = 'Saving…';
+        try {
+            const res = await api('POST', '/syllabi', { title: title.value.trim(), report: current });
+            if (!res.ok) {
+                status.textContent = res.status === 409 ? ((await res.json()).error ?? 'Could not save.') : 'Could not save. Try again after signing in again.';
+                return;
+            }
+            status.textContent = 'Saved "' + title.value.trim() + '" to your account.';
+            title.value = '';
+            saveBox.hidden = true;
+            await loadSaved();
+        }
+        catch {
+            status.textContent = 'Could not save. Check your connection.';
+        }
+    };
+    savedList.onclick = async (e) => {
+        const button = e.target instanceof Element ? e.target.closest('button[data-open],button[data-delete]') : null;
+        const item = saved.find(s => s.id === (button?.dataset.open ?? button?.dataset.delete));
+        if (!button || !item)
+            return;
+        if (button.dataset.open) {
+            current = null;
+            saveBox.hidden = true;
+            show(item.report);
+            status.textContent = 'Showing saved "' + item.title + '".';
+            out.scrollIntoView({ block: 'start' });
+            return;
+        }
+        if (!confirm('Delete "' + item.title + '"? This cannot be undone.'))
+            return;
+        const res = await api('DELETE', '/syllabi/' + encodeURIComponent(item.id)).catch(() => null);
+        status.textContent = res?.ok ? 'Deleted "' + item.title + '".' : 'Could not delete. Try again.';
+        await loadSaved();
+    };
+    void loadSaved();
     mustQuery('#syllabusRun', root).onclick = run;
     file.onchange = async () => {
         const pdf = file.files?.[0];
