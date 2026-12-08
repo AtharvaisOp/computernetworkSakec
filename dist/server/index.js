@@ -3340,7 +3340,8 @@ export default { async fetch(request, env) {
             // ChatGPT Sites signs users in and out at its own routes.
             if (!google)
                 return redirect((url.pathname === '/auth/logout' ? '/signout-with-chatgpt' : '/signin-with-chatgpt') + '?return_to=' + encodeURIComponent(localPath(url.searchParams.get('return_to'), url.origin)));
-            if (!env.SESSION_SECRET)
+            // Without either secret the Google round trip can only fail at the token exchange, so stop before sending users to Google.
+            if (!env.SESSION_SECRET || !env.GOOGLE_CLIENT_SECRET)
                 return new Response('Sign-in is not configured', { status: 503, headers: safeHeaders });
             try {
                 return await googleAuth(request, url, env, env.SESSION_SECRET);
