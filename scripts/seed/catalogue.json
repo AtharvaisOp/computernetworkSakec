@@ -1,0 +1,21 @@
+{
+  "scripts": ["data.js", "m4-data.js", "compiler-content.js", "compiler-lectures.js", "compiler.js", "schema.js",
+    "recall-model.js", "quiz-schema.js", "cards.js", "topic-notes.js", "m4-notes.js", "exams.js"],
+  "modules": "studyModules",
+  "sourceRows": "compilerRows",
+  "syllabusLabel": "SAKEC AY 2026-27 Semester V (seeded from compiled content)",
+  "institutes": [{
+    "slug": "sakec",
+    "name": "Shah & Anchor Kutchhi Engineering College",
+    "university": "University of Mumbai",
+    "branches": [{
+      "slug": "comp",
+      "name": "Computer Engineering",
+      "exams": [{"semester": 5, "from": "examSchedule"}],
+      "subjects": [
+        {"slug": "cn", "name": "Computer Networks", "semester": 5, "quizCards": ["quizCards"], "topicNotes": ["topicNotes", "m4Notes"]},
+        {"slug": "cd", "name": "Compiler Design", "semester": 5, "recallContent": ["compilerContent"]}
+      ]
+    }]
+  }]
+}

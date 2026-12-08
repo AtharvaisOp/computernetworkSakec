@@ -6,10 +6,11 @@
     "lib": ["ES2022", "ES2023.Intl", "DOM", "DOM.Iterable"],
     "types": ["node"],
     "strict": true,
+    "skipLibCheck": true,
     "noEmitOnError": true,
     "forceConsistentCasingInFileNames": true,
     "rootDir": ".",
     "outDir": ".build"
   },
-  "include": ["src/**/*.ts", "build.mts", "worker.mts", "test/**/*.cts"]
+  "include": ["src/**/*.ts", "build.mts", "worker.mts", "test/**/*.cts", "scripts/**/*.cts"]
 }

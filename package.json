@@ -2,14 +2,21 @@
   "name": "exam-planner",
   "version": "1.0.0",
   "private": true,
-  "engines": {"node": ">=22"},
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "typecheck": "tsc --noEmit",
     "build": "tsc && node .build/build.mjs",
     "test": "npm run build && node --test .build/test/*.test.cjs"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "0.6.2",
     "@types/node": "22.15.3",
+    "@types/pg": "8.23.1",
     "typescript": "5.9.3"
+  },
+  "dependencies": {
+    "pg": "8.23.1"
   }
 }
