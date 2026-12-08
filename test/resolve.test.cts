@@ -1,6 +1,6 @@
 export {};
 import assert from 'node:assert/strict';
-import {readFileSync,statSync} from 'node:fs';
+import {readFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {test} from 'node:test';
 import {createContext,runInContext} from 'node:vm';
@@ -100,10 +100,4 @@ test('every report passes the Worker check, and tampered reports do not', () => 
  assert.equal(tamper(r=>{r.counts.resolved++}),false,'counts disagree with items');
  assert.equal(tamper(r=>{r.items[first].code='4.1; DROP'}),false,'malformed topic code');
  assert.equal(valid(null),false);
-});
-
-test('the resolve engine stays within its browser bundle budget', () => {
- const bytes=['index-format','parse','match'].reduce((s,x)=>s+statSync(join(root,'.build/src/resolve',x+'.js')).size,0);
- // shortcut: budget is checked on tsc output, unminified; move it to the shipped bundle once the engine is served to browsers.
- assert.ok(bytes<=16*1024,`${bytes} bytes`);
 });

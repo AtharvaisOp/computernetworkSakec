@@ -157,7 +157,7 @@ export default {async fetch(request:Request,env:Environment):Promise<Response>{
   if(!['GET','HEAD'].includes(request.method))return new Response(null,{status:405,headers:{...safeHeaders,allow:'GET, HEAD'}});
   const path=url.pathname==='/'?'/index.html':(assetAliases[url.pathname]??url.pathname);
   if(!Object.hasOwn(assets,path))return new Response('Page not found',{status:404,headers:safeHeaders});
-  const type=path.endsWith('.js')?'text/javascript':path.endsWith('.css')?'text/css':'text/html';
+  const type=/\.m?js$/.test(path)?'text/javascript':path.endsWith('.css')?'text/css':'text/html';
   if(path==='/index.html'){
    const html=assets[path].replace('name="notebook-account" content=""','name="notebook-account" content="'+encodeURIComponent(user)+'"');
    return new Response(request.method==='HEAD'?null:html,{headers:{...safeHeaders,'content-type':'text/html; charset=utf-8','cache-control':'private, no-store','content-security-policy':pagePolicy}});
