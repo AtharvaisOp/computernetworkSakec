@@ -1,0 +1,87 @@
+Course Code: Course Title Credit
+CSC601 System Programming and Compiler Construction 3
+Prerequisite: Theoretical computer science, Operating system. Computer Organization and
+Architecture .
+Course Objectives:
+1 To understand the role and functionality of various system programs over application
+programs.
+2 To understand basic concepts, structure and design of assemblers, macro processors, linkers
+and loaders.
+3 To understand the basic principles of compiler design, its various constituent parts,
+algorithms and data structures required to be used in the compiler.
+4 To understand the need to follow the syntax in writing an application program and to learn
+how the analysis phase of compiler is designed to understand the programmer `s
+requirements without ambiguity
+5 To synthesize the analysis phase outcomes to produce the object code that is efficient in
+terms of space and execution time
+Course Outcomes: On successful completion of course, learner will be able to
+1 Identify the relevance of different system programs.
+2 Explain various data structures used for assembler and microprocessor design.
+3 Distinguish between different loaders and linkers and their contribution in developing
+efficient user applications.
+4 Understand fundamentals of compiler design and identify the relationships among different
+phases of the compiler.
+Module Content Hrs
+1 Introduction to System Software 2
+1.1 Concept of System Software, Goals of system software, system program
+and system programming, Introduction to various system programs such
+as Assembler, Macro processor, Loader, Linker, Compiler, Interpreter,
+Device Drivers, Operating system, Editors, Debuggers.
+2 Assemblers 7
+2.1 Elements of Assembly Language programming, Assembly scheme, pass
+structure of assembler, Assembler Design: Two pass assembler Design
+and single pass Assembler Design for X86 processor, data structures used.
+3 Macros and Macro Processor 6
+3.1 Introduction, Macro definition and call, Features of Macro facility:
+Simple, parameterized, conditional and nested. Design of Two pass macro
+processor, data structures used.
+4 Loaders and Linkers 6
+4.1 Introduction, functions of loaders, Relocation and Linking concept,
+Different loading schemes: Relocating loader, Direct Linking Loader,
+Dynamic linking and loading.
+5 Compilers: Analysis Phase 10
+5.1 Introduction to compilers, Phases of compilers:
+Lexical Analysis- Role of Finite State Automata in Lexical Analysis,
+Design of Lexical analyzer, data structures used.
+Draft Copy
+Syntax Analysis- Role of Context Free Grammar in Syntax analysis,
+Types of Parsers: Top down parser- LL(1), Bottom up parser- SR Parser,
+Operator precedence parser, SLR.
+Semantic Analysis, Syntax directed definitions.
+6 Compilers: Synthesis phase 8
+6.1 Intermediate Code Generation: Types of Intermediate codes: Syntax
+tree, Postfix notation, three address codes: Triples and Quadruples,
+indirect triple. Code Optimization: Need and sources of optimization,
+Code optimization techniques: Machine Dependent and Machine
+Independent. Code Generation: Issues in the design of code generator,
+code generation algorithm. Basic block and flow graph.
+Textbooks:
+1 D. M Dhamdhere: Systems programming and Operating Systems, Tata McGraw Hill,
+Revised Second Edition
+2 A. V. Aho, R. Shethi, Monica Lam, J.D. Ulman: Compilers Principles, Techniques and
+Tools, Pearson Education, Second Edition.
+3 J. J. Donovan: Systems Programming Tata McGraw Hill, Edition 1991
+References:
+1 John R. Levine, Tony Mason & Doug Brown, Lex & YACC, O `Reilly publication, second
+Edition
+2 D, M .Dhamdhere ,Compiler construction 2e, Macmillan publication, second edition .
+3 Kenneth C. Louden ,Compiler construction: principles and practices, Cengage Learning
+4 Leland L. Beck, System software: An introduction to system programming, Pearson
+publication, Third Edition
+Useful Links for E-resources:
+1 http://www.nptelvideos.in/2012/11/compiler-design.html
+2 https://www.coursera.org/lecture/nand2tetris2/unit-4-1-syntax-analysis-5pC2Z
+Assessment:
+Internal Assessment:
+Assessment consists of two class tests of 20 marks each. The first -class test is to be conducted
+when approx. 40% syllabus is completed and the second-class test when an additional 40%
+syllabus is completed. Duration of each test shall be one hour.
+End Semester Theory Examination:
+1 Question paper will comprise a total of six questions.
+2 All question carries equal marks
+3 Questions will be mixed in nature (for example supposed Q.2 has part (a) from module 3
+then part (b) will be from any module other than module 3)
+4 Only Four questions need to be solved.
+5 In question paper weightage of each module will be proportional to number of respective
+lecture hours as mentioned in the syllabus.
+Draft Copy

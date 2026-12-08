@@ -1,0 +1,92 @@
+Course Code: Course Title Credit
+CSC603 Mobile Computing 3
+Prerequisite: Computer Networks
+Course Objectives:
+1 To introduce the basic concepts and principles in mobile computing. This includes major
+techniques involved, and networks & systems issues for the design and implementation of
+mobile computing systems and applications.
+2 To explore both theoretical and practical issues of mobile computing.
+3 To provide an opportunity for students to understand the key components and technologies
+involved and to gain hands-on experiences in building mobile applications.
+Course Outcomes: On successful completion of course, learner will be able to
+1 To identify basic concepts and principles in computing, cellular architecture.
+2 To describe the components and functioning of mobile networking.
+3 To classify variety of security techniques in mobile network.
+4 To apply the concepts of WLAN for local as well as remote applications.
+5 To describe Long Term Evolution (LTE) architecture and its interfaces.
+Module Content Hrs
+1 Introduction to Mobile Computing 4
+1.1 Introduction to Mobile Computing, Telecommunication Generations,
+Cellular systems,
+1.2 Electromagnetic Spectrum, Antenna, Signal Propagation, Signal
+Characteristics, Multiplexing, Spread Spectrum: DSSS & FHSS, Co-
+channel interference
+2 GSM Mobile services 8
+2.1 GSM Mobile services, System Architecture, Radio interface, Protocols,
+Localization and Calling, Handover, security (A3, A5 & A8)
+2.2 GPRS system and protocol architecture
+2.3 UTRAN, UMTS core network; Improvements on Core Network,
+3 Mobile Networking 8
+3.1 Medium Access Protocol, Internet Protocol and Transport layer
+3.2 Mobile IP: IP Packet Delivery, Agent Advertisement and Discovery,
+Registration, Tunneling and Encapsulation, Reverse Tunneling.
+3.3 Mobile TCP: Traditional TCP, Classical TCP Improvements like Indirect
+TCP, Snooping TCP & Mobile TCP, Fast Retransmit/ Fast Recovery,
+Transmission/Timeout Freezing, Selective Retransmission
+4 Wireless Local Area Networks 6
+4.1 Wireless Local Area Networks: Introduction, Infrastructure and ad-hoc
+network
+4.2 IEEE 802.11:System architecture , Protocol architecture , Physical layer,
+Medium access control layer, MAC management, 802.11a, 802.11b
+standard
+4.3 Wi-Fi security : WEP ,WPA, Wireless LAN Threats , Securing Wireless
+Networks
+Draft Copy
+4.4 Bluetooth: Introduction, User Scenario, Architecture, protocol stack
+5 Mobility Management 6
+5.1 Mobility Management : Introduction, IP Mobility, Optimization, IPv6
+5.2 Macro Mobility : MIPv6, FMIPv6
+5.3 Micro Mobility: CellularIP, HAWAII, HMIPv6
+6 Long-Term Evolution (LTE) of 3GPP 7
+6.1 Long-Term Evolution (LTE) of 3GPP : LTE System Overview,
+Evolution from UMTS to LTE
+6.2 LTE/SAE Requirements, SAE Architecture
+6.3 EPS: Evolved Packet System, E-UTRAN, Voice over LTE (VoLTE),
+Introduction to LTE-Advanced
+6.4 Self Organizing Network (SON-LTE), SON for Heterogeneous Networks
+(HetNet), Comparison between Different Generations (2G, 3G, 4G and 5G),
+Introduction to 5G
+Textbooks:
+1 Jochen Schilller, "Mobile Communication", Addision wisely, Pearson Education
+2 William Stallings "Wireless Communications & Networks", Second Edition, Pearson
+Education
+3 Christopher Cox, "An Introduction to LTE: LTE, LTE-Advanced, SAE and 4G
+Mobile Communications", Wiley publications
+4 Raj Kamal, "Mobile Computing", 2/e, Oxford University Press-New
+References:
+1 Seppo Hamalainen, Henning Sanneck , Cinzia Sartori, "LTE Self-Organizing
+Networks (SON): Network Management Automation for Operational Efficiency",
+Wiley publications
+2 Ashutosh Dutta, Henning Schulzrinne "Mobility Protocols and Handover
+Optimization: Design, Evaluation and Application", IEEE Press, Wiley Publication
+3 Michael Gregg, "Build your own security lab", Wiley India edition
+4 Dipankar Raychaudhuri, Mario Gerla, "Emerging Wireless Technologies and the
+Future Mobile Internet", Cambridge
+5 Andreas F. Molisch, "Wireless Communications", Second Edition, Wiley Publication
+Assessment:
+Internal Assessment:
+Assessment consists of two class tests of 20 marks each. The first class test is to be conducted
+when approx. 40% syllabus is completed and second class test when additional 40% syllabus is
+completed. Duration of each test shall be one hour.
+End Semester Theory Examination:
+1 Question paper will comprise of total six questions.
+2 All question carries equal marks
+3 Questions will be mixed in nature (for example supposed Q.2 has part (a) from module 3
+then part (b) will be from any module other than module 3)
+4 Only Four question need to be solved.
+5 In question paper weightage of each module will be proportional to number of respective
+lecture hours as mention in the syllabus.
+Draft Copy
+Useful Links
+1 https://www.coursera.org/learn/smart-device-mobile-emerging-technologies
+Draft Copy
