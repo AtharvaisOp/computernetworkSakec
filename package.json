@@ -17,6 +17,7 @@
     "typescript": "5.9.3"
   },
   "dependencies": {
+    "pdfjs-dist": "6.5.438",
     "pg": "8.23.1"
   }
 }

@@ -60,7 +60,7 @@ interface YTAPI {
 }
 interface Window {YT?:YTAPI;onYouTubeIframeAPIReady?:()=>void}
 
-type Page = 'Exam planner'|'Lecture roadmap'|'Flashcards'|'Syllabus coverage'|'Numerical practice'|'Study priorities';
+type Page = 'Exam planner'|'My syllabus'|'Lecture roadmap'|'Flashcards'|'Syllabus coverage'|'Numerical practice'|'Study priorities';
 interface StudyElementById {
  accountLink:HTMLAnchorElement; dialog:HTMLDialogElement; subjectSelect:HTMLSelectElement;
  previewLink:HTMLAnchorElement; resume:HTMLAnchorElement; previewImage:HTMLImageElement;

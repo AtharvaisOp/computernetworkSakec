@@ -12,7 +12,7 @@ function mustQuery<E extends HTMLElement>(selector:string,root:ParentNode=docume
 }
 const eventElement=(event:Event)=>event.target instanceof Element?event.target:null;
 const inputValue=(event:Event)=>(event.target as HTMLInputElement|HTMLSelectElement|HTMLTextAreaElement).value;
-const shapes:Record<string,string>={account:'M10 17l5-5-5-5 M15 12H3 M13 4h6a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-6',exit:'M14 7l5 5-5 5 M19 12H7 M11 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h6',book:'M3 4q4-1 9 2 5-3 9-2v15q-5-1-9 2-4-3-9-2z M12 6v15',road:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',list:'M9 6h12 M9 12h12 M9 18h12 M3 6l1 1 2-3 M3 12h2 M3 18h2',practice:'M5 3h14v18H5z M8 7h8 M8 12h2 M14 12h2 M8 16h2 M14 16h2',flag:'M6 21V4h12l-3 5 3 5H6',settings:'M4 7h16 M4 17h16 M9 4v6 M15 14v6',file:'M6 2h8l4 4v16H6z M9 11h6 M9 15h6',play:'m7 4 13 8-13 8z',clock:'M12 3a9 9 0 1 0 .01 0 M12 7v6l4 2',check:'m4 12 5 5L20 6',chart:'M3 20h18 M6 16v-4 M12 16V8 M18 16V4',find:'M10 3a7 7 0 1 0 .01 0 M15 15l6 6',down:'m6 9 6 6 6-6',right:'m9 6 6 6-6 6',bookmark:'M6 3h12v18l-6-4-6 4z',note:'M4 4h16v12l-5 5H4z M8 9h8 M8 13h5',moon:'M20 15A9 9 0 0 1 9 3a9 9 0 1 0 11 12z',sun:'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8 M12 3v2 M12 19v2 M3 12h2 M19 12h2 M5.6 5.6l1.5 1.5 M17 17l1.5 1.5 M5.6 18.4l1.5-1.5 M17 7l1.5-1.5'};
+const shapes:Record<string,string>={upload:'M12 15V3 M7 8l5-5 5 5 M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4',account:'M10 17l5-5-5-5 M15 12H3 M13 4h6a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-6',exit:'M14 7l5 5-5 5 M19 12H7 M11 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h6',book:'M3 4q4-1 9 2 5-3 9-2v15q-5-1-9 2-4-3-9-2z M12 6v15',road:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',list:'M9 6h12 M9 12h12 M9 18h12 M3 6l1 1 2-3 M3 12h2 M3 18h2',practice:'M5 3h14v18H5z M8 7h8 M8 12h2 M14 12h2 M8 16h2 M14 16h2',flag:'M6 21V4h12l-3 5 3 5H6',settings:'M4 7h16 M4 17h16 M9 4v6 M15 14v6',file:'M6 2h8l4 4v16H6z M9 11h6 M9 15h6',play:'m7 4 13 8-13 8z',clock:'M12 3a9 9 0 1 0 .01 0 M12 7v6l4 2',check:'m4 12 5 5L20 6',chart:'M3 20h18 M6 16v-4 M12 16V8 M18 16V4',find:'M10 3a7 7 0 1 0 .01 0 M15 15l6 6',down:'m6 9 6 6 6-6',right:'m9 6 6 6-6 6',bookmark:'M6 3h12v18l-6-4-6 4z',note:'M4 4h16v12l-5 5H4z M8 9h8 M8 13h5',moon:'M20 15A9 9 0 0 1 9 3a9 9 0 1 0 11 12z',sun:'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8 M12 3v2 M12 19v2 M3 12h2 M19 12h2 M5.6 5.6l1.5 1.5 M17 17l1.5 1.5 M5.6 18.4l1.5-1.5 M17 7l1.5-1.5'};
 const icon=(n:string)=>'<svg aria-hidden="true" viewBox="0 0 24 24"><path d="'+shapes[n]+'"/></svg>';
 document.querySelectorAll<HTMLElement>('[data-icon]').forEach(el=>el.innerHTML=icon(el.dataset.icon!));
 const escapeChars:Record<string,string>={'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'};
@@ -45,7 +45,7 @@ async function flush(){
  try{do{const batch={...pending},has=Object.keys(batch).length;const res=await fetch('/progress',has?{method:'PATCH',headers:{'Content-Type':'application/json','X-Notebook-Account':account},body:JSON.stringify(batch)}:{cache:'no-store',headers:{'X-Notebook-Account':account}});if(!res.ok)throw Error();const remote=migrate(await res.json());if(!valid(remote))throw Error();for(const k of Object.keys(batch) as (keyof ProgressState)[])if(pending[k]===batch[k])delete pending[k];state=Object.assign({...defaults},remote,pending);persist()}while(Object.keys(pending).length);sync='Saved to your account'}catch{sync=localOK?'Saved in this browser · account storage unavailable':'Storage unavailable · export a backup before leaving'}finally{busy=false;{const status=document.getElementById('sync');if(status)status.textContent=sync};if(!$('dialog').open)render();if(!localOK){$('storageWarning').hidden=false;$('storageWarning').textContent=sync+' · Browser storage unavailable.'}}}
 window.addEventListener('online',flush);window.addEventListener('focus',()=>{if(!$('dialog').open)flush()});
 const roadmapHash=()=>location.hash.startsWith('#computer-networks')||location.hash.startsWith('#lectures/');
-let page:Page=location.hash.startsWith('#flashcards')?'Flashcards':roadmapHash()?'Lecture roadmap':'Exam planner';
+let page:Page=location.hash.startsWith('#my-syllabus')?'My syllabus':location.hash.startsWith('#flashcards')?'Flashcards':roadmapHash()?'Lecture roadmap':'Exam planner';
 type StudySubject = {key:string;label:string;compact?:string;modules:ModuleId[];preparationOrder?:[number,string][]};
 const studySubjects:StudySubject[]=[
  {key:'cn',label:'Computer Networks',compact:'CN',modules:['m3','m4'],preparationOrder:[[3,'Network Layer'],[4,'Transport Layer'],[2,'Data Link Layer'],[1,'Intro to Networking']]},
@@ -85,11 +85,11 @@ function resetRoadmap(){
 }
 function animateStudyView(){
  if(prefersReducedMotion.matches)return;
- const target=page==='Exam planner'?$('examPlanner'):$('studyWorkspace');
+ const target=page==='Exam planner'?$('examPlanner'):page==='My syllabus'?$('syllabusPage'):$('studyWorkspace');
  target.getAnimations().forEach(animation=>animation.cancel());
  target.animate([{opacity:.68,transform:'translateY(5px)'},{opacity:1,transform:'none'}],{duration:185,easing:'cubic-bezier(.2,.7,.2,1)'});
 }
-const pages:Record<Page,string>={'Exam planner':'clock','Lecture roadmap':'road','Flashcards':'book','Syllabus coverage':'list','Numerical practice':'practice','Study priorities':'flag'};
+const pages:Record<Page,string>={'Exam planner':'clock','Lecture roadmap':'road','Flashcards':'book','Syllabus coverage':'list','Numerical practice':'practice','Study priorities':'flag','My syllabus':'upload'};
 const get=<F extends LectureField>(l:Lecture,k:F):ProgressState[ReturnType<typeof key<F>>]=>state[key(l,k)];
 const link=(l:Lecture)=>youtubeWatch(l);
 const options=<T extends string|number>(values:readonly T[],current:T,suffix='')=>values.map(v=>'<option '+(v===current?'selected':'')+' value="'+esc(v)+'">'+esc(v)+suffix+'</option>').join('');
@@ -150,7 +150,8 @@ function timerMorphOrigin(nextPage:Page):TimerMorph|null{
  if(timerGhost){timerGhost.remove();timerGhost=null}
  if(timerReveal){timerReveal.cancel();timerReveal=null}
  if(prefersReducedMotion.matches)return null;
- const from=page==='Exam planner'&&nextPage!=='Exam planner'?$('examSpotlight'):
+ // The study timer lives in the study workspace, which the syllabus page hides.
+ const from=page==='My syllabus'||nextPage==='My syllabus'?null:page==='Exam planner'&&nextPage!=='Exam planner'?$('examSpotlight'):
   page!=='Exam planner'&&nextPage==='Exam planner'?$('studyTimer'):null;
  if(!from||from.hidden||!from.getClientRects().length)return null;
  const box=from.getBoundingClientRect();
@@ -180,13 +181,13 @@ function openPage(nextPage:Page,moveFocus=false){
  const from=timerMorphOrigin(nextPage);
  if(nextPage==='Lecture roadmap')resetRoadmap();
  page=nextPage;
- const hash=page==='Flashcards'?'#flashcards/'+activeSubject+(activeSubject==='cd'?'/'+activeModule:''):page==='Exam planner'?'':activeSubject==='cn'?
+ const hash=page==='Flashcards'?'#flashcards/'+activeSubject+(activeSubject==='cd'?'/'+activeModule:''):page==='Exam planner'?'':page==='My syllabus'?'#my-syllabus':activeSubject==='cn'?
   '#computer-networks'+(activeModule==='m4'?'/m4':''):'#lectures/'+activeSubject+(studyModules[activeModule].subjectId===activeSubject?'/'+activeModule:'');
  history.replaceState(null,'',location.pathname+location.search+hash);
  accountLink.href=(account?'/auth/logout':'/auth/login')+'?return_to='+encodeURIComponent(location.pathname+location.search+hash);
  render();window.scrollTo(0,0);if(from)morphTimer(from);else animateStudyView();
  if(moveFocus){
-  const heading=document.querySelector<HTMLElement>(page==='Exam planner'?'#examHeading':page==='Lecture roadmap'?'#studyWorkspace:not(.emptySubject) #moduleTitle, .emptySubject #panel h2':'#panel h1, #panel h2');
+  const heading=document.querySelector<HTMLElement>(page==='Exam planner'?'#examHeading':page==='My syllabus'?'#syllabusHeading':page==='Lecture roadmap'?'#studyWorkspace:not(.emptySubject) #moduleTitle, .emptySubject #panel h2':'#panel h1, #panel h2');
   if(heading){heading.tabIndex=-1;heading.focus({preventScroll:true});}
  }
 }
@@ -211,6 +212,7 @@ studyButton.onclick=(()=>{
  if(heading){heading.tabIndex=-1;heading.focus({preventScroll:true})}
 });
 let selectedDeadline='';
+mountSyllabusPage($('syllabusPage'),()=>buildConceptIndex(studyModules,compilerContent.concepts,'cd'),studyModules);
 const examPlannerView=mountExamPlanner($('examPlanner'),()=>selectedDeadline,code=>{
  selectedDeadline=code;examPlannerView.update();studyTimer.update();
 });
@@ -224,15 +226,16 @@ function syncStudyTimer(){
  studyTimer.update();
 }
 function render(){document.documentElement.classList.toggle('dark',state.theme==='dark');const themeLabel=state.theme==='light'?'Switch to dark mode':'Switch to light mode';$('theme').setAttribute('aria-label',themeLabel);$('theme').title=themeLabel;document.querySelectorAll<HTMLButtonElement>('[data-page]').forEach(b=>{b.classList.toggle('active',b.dataset.page===page);b.setAttribute('aria-current',b.dataset.page===page?'page':'false')});
- const planner=page==='Exam planner';
+ const planner=page==='Exam planner',mine=page==='My syllabus';
  const masteryButton=mustQuery<HTMLButtonElement>('[data-page="Numerical practice"]',$('nav'));
  masteryButton.hidden=activeSubject==='cd';
  renderPreparationOrder(studySubjects.find(s=>s.key===activeSubject));
- $('examPlanner').hidden=!planner;$('studyWorkspace').hidden=planner;
+ $('examPlanner').hidden=!planner;$('studyWorkspace').hidden=planner||mine;$('syllabusPage').hidden=!mine;
  syncStudyTimer();
  document.body.classList.toggle('quizzing', page==='Flashcards');
- document.body.classList.toggle('sectionView',!planner&&page!=='Lecture roadmap'&&page!=='Flashcards');
+ document.body.classList.toggle('sectionView',!planner&&!mine&&page!=='Lecture roadmap'&&page!=='Flashcards');
  if(planner){examPlannerView.update();return}
+ if(mine)return;
  const subject=subjectFor(activeSubject)??studySubjects[0];
  const study=currentStudy(), moduleSpeed=speedKey(study.id), lectures=study.lectures;
  const emptySubject=!subject.modules.length;
