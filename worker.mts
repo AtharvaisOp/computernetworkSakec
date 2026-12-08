@@ -6,6 +6,7 @@ type Match = {etagMatches:string}|{etagDoesNotMatch:'*'};
 interface ProgressBucket {
  get(key:string):Promise<ProgressObject|null>;
  put(key:string,value:string,options:{onlyIf:Match}):Promise<{etag:string}|null>;
+ logReviews?(key:string,delta:Record<string,unknown>):Promise<void>;
 }
 interface Queryable {query(sql:string,params?:unknown[]):Promise<{rows:Record<string,any>[]}>}
 // Two hosts, chosen by GOOGLE_CLIENT_ID. Unset (ChatGPT Sites): the platform signs users in, sends
@@ -103,6 +104,13 @@ const postgresProgress=(db:Queryable):ProgressBucket=>({
    ?await db.query("UPDATE progress_doc SET json=$2, version=version+1, updated_at=now() WHERE user_id=$1 AND scope='v1' AND version=$3 RETURNING version",[user,value,Number(onlyIf.etagMatches)])
    :await db.query("INSERT INTO progress_doc (user_id,scope,version,json) VALUES ($1,'v1',1,$2) ON CONFLICT DO NOTHING RETURNING version",[user,value]);
   return rows[0]?{etag:String(rows[0].version)}:null;
+ },
+ // A saved recall card holds only its latest review; the primary key (user, card, ts) makes re-saves no-ops,
+ // so each new review adds one row of spaced-repetition history (design §3.3).
+ logReviews:async(user,delta)=>{
+  const reviews=Object.entries(delta).filter(([k,v])=>/^recall\/[^/]+\/card\//.test(k)&&v&&typeof v==='object').map(([,v])=>v);
+  if(reviews.length)await db.query(`INSERT INTO review_log (user_id,card_slug,ts,rating)
+   SELECT $1, r->>'cardId', (r->>'lastReviewed')::bigint, r->>'rating' FROM jsonb_array_elements($2::jsonb) r ON CONFLICT DO NOTHING`,[user,JSON.stringify(reviews)]);
  }
 });
 async function googleAuth(request:Request,url:URL,env:Environment,secret:string):Promise<Response>{
@@ -179,7 +187,7 @@ export default {async fetch(request:Request,env:Environment):Promise<Response>{
    const source=prior as Record<string,unknown>|null;
    const merged=request.headers.get('X-Import-Guest')==='1'?{...delta,...source}:{...source,...delta};
    const saved=await store.put(objectKey,JSON.stringify(merged),{onlyIf:obj?{etagMatches:obj.etag}:{etagDoesNotMatch:'*'}});
-   if(saved)return reply(merged)
+   if(saved){await store.logReviews?.(objectKey,delta);return reply(merged)}
   }return reply({},409)
  };
  try{
