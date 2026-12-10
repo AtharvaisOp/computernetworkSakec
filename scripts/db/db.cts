@@ -9,7 +9,7 @@ const migrations=path.join(__dirname,'../../../migrations');
 
 // Parents before children, so restore can insert in this order. The test checks it lists every table.
 export const tables=['app_user','institute','branch','subject','syllabus_version','module','topic','playlist',
-  'playlist_section','playlist_item','deck','card','revision_concept','topic_note','exam','progress_doc','review_log','saved_syllabus','syllabus_pick','video_search','job','job_step'];
+  'playlist_section','playlist_item','deck','card','revision_concept','topic_note','exam','progress_doc','review_log','saved_syllabus','syllabus_pick','video_search','job','job_step','content_draft'];
 // YouTube API data (WS-F): never backed up, so no copy outlives the 30-day policy limit.
 export const transientTables=['video','search_cache','internal_nonce'];
 

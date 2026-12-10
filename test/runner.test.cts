@@ -99,3 +99,29 @@ test('a job fails after 3 attempts, bad writes are refused, and the cron requeue
  assert.deepEqual((await db.query('SELECT status, attempts FROM job WHERE id=$1',[other])).rows[0],{status:'queued',attempts:0});
  assert.equal((await (await call('POST','/internal/jobs/claim',{})).json()).job.id,other);
 });
+
+test('a runner stores a checked concept draft once per job, only while it holds the lease', async () => {
+ const {db,call,addJob,expire}=await setup();
+ const id=await addJob();
+ await call('POST','/internal/jobs/claim',{});
+ const note={summary:'A socket is an endpoint.',key_points:['IP address plus port','socket, bind, listen, accept'],formula:null,common_exam_question:'Describe the socket calls.'};
+ const draft={attempt:1,concept:'berkeley-sockets',module:'Transport Layer',prompt_version:'notes.v1+cards.v1',model:'m',note,
+  cards:[{kind:'definition',front:'What is a socket?',back:'A communication endpoint.',nli:0.97}],dropped:[{front:'Where are the docs?',reason:'contains a link or HTML'}]};
+ const path=`/internal/jobs/${id}/drafts/content`;
+ assert.equal((await call('PUT',path,draft)).status,204);
+ assert.equal((await call('PUT',path,{...draft,module:'Changed on replay'})).status,204,'a replayed write is accepted');
+ const rows=(await db.query<{module:string;status:string;cards:unknown}>('SELECT module, status, cards FROM content_draft WHERE job_id=$1',[id])).rows;
+ assert.deepEqual(rows,[{module:'Transport Layer',status:'draft',cards:draft.cards}],'one draft, never overwritten, never published');
+ for(const bad of [
+  {...draft,concept:'Bad Id'},
+  {...draft,note:{...note,summary:'See https://example.com'}},
+  {...draft,note:{...note,key_points:[]}},
+  {...draft,cards:[{kind:'trivia',front:'Q?',back:'A'}]},
+  {...draft,cards:[{kind:'why',front:'<b>Q</b>?',back:'A'}]},
+  {...draft,cards:[{kind:'why',front:'Q?',back:'A',nli:2}]},
+  {...draft,cards:Array(6).fill(draft.cards[0])},
+ ])assert.equal((await call('PUT',path,bad)).status,400,JSON.stringify(bad).slice(0,80));
+ assert.equal((await call('POST',path,draft)).status,405);
+ await expire(id);
+ assert.equal((await call('PUT',path,{...draft,concept:'tcp-timers'})).status,409,'a runner that lost its lease cannot write drafts');
+});
