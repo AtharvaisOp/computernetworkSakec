@@ -11,14 +11,14 @@ assets['/index.html']=assets['/index.html'].replace(/((?:src|href)=")(\/(?:[-a-z
  assetAliases[versioned]=url;
  return open+versioned+close;
 });
+// pdf.js stays at fixed URLs: it is loaded by dynamic import and as a module worker, not from index.html.
+for(const name of ['pdf.min.mjs','pdf.worker.min.mjs'])assets['/'+name]=await readFile('node_modules/pdfjs-dist/build/'+name,'utf8');
 // Release builds only (PUBLIC_BUILD_ID=1): mark the verified public commit; skip it when that cannot be proven.
 if(process.env.PUBLIC_BUILD_ID==='1'){
- const sha=publicRevision(runGit(process.cwd()));
+ const sha=publicRevision(runGit(process.cwd()),new Set([...Object.keys(assets).map(path=>'dist'+path),'dist/server/index.js','dist/.openai/hosting.json']));
  if(sha)assets['/index.html']=withRevisionMarker(assets['/index.html'],sha);
  else console.warn('PUBLIC_BUILD_ID: no build-revision marker (tree not clean, origin not the public repo, or HEAD not on origin/main).');
 }
-// pdf.js stays at fixed URLs: it is loaded by dynamic import and as a module worker, not from index.html.
-for(const name of ['pdf.min.mjs','pdf.worker.min.mjs'])assets['/'+name]=await readFile('node_modules/pdfjs-dist/build/'+name,'utf8');
 await mkdir('dist/resolve',{recursive:true});
 for(const [path,body] of Object.entries(assets))await writeFile('dist'+path,body);
 await mkdir('dist/server',{recursive:true});
