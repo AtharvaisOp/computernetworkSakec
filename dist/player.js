@@ -4,6 +4,11 @@ const lecturePlayer = (() => {
     let active = null;
     let apiReady;
     let returnLink;
+    // Made-for-Kids lectures (looked up daily by the Worker). ChatGPT Sites mode has no list: the fetch 404s and the set stays empty.
+    let kidsVideos = new Set();
+    const kidsReady = fetch('/videos/kids', { credentials: 'same-origin' }).then(r => r.ok ? r.json() : null)
+        .then(d => { if (Array.isArray(d?.madeForKids))
+        kidsVideos = new Set(d.madeForKids.map(String)); }).catch(() => { });
     function stableId(lecture) {
         return lecture.uid;
     }
@@ -89,7 +94,6 @@ const lecturePlayer = (() => {
         $('playerTitle').textContent = lecture.title;
         const frame = $('lectureFrame');
         frame.title = lecture.title + ' · YouTube video player';
-        frame.src = youtubeEmbed(lecture, location.origin, saved);
         $('youtubeFallback').href = youtubeWatch(lecture, saved);
         if (lecture.verificationStatus === 'playback-unverified') {
             $('playerStatus').hidden = false;
@@ -112,10 +116,25 @@ const lecturePlayer = (() => {
         $('playerTitle').focus({ preventScroll: true });
         const session = { lecture, frame, ready: false, played: false };
         active = session;
+        void kidsReady.then(() => {
+            if (active !== session)
+                return;
+            const kids = kidsVideos.has(lecture.id);
+            frame.src = youtubeEmbed(lecture, location.origin, saved, kids);
+            if (kids) {
+                $('playerStatus').hidden = false;
+                $('playerStatus').textContent = 'YouTube marks this video as made for kids, so this site does not track playback and your position is not saved.';
+                return;
+            }
+            startTracking(session);
+        });
+    }
+    function startTracking(session) {
+        const mod = studyModules[lectureModule(session.lecture)];
         loadAPI().then(YT => {
             if (active !== session)
                 return;
-            session.player = new YT.Player(frame, { events: {
+            session.player = new YT.Player(session.frame, { events: {
                     onReady() {
                         if (active !== session)
                             return;
