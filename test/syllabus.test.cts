@@ -64,11 +64,12 @@ test('the page, its scripts and pdf.js are served as JavaScript under the same s
 
 test('the browser engine, pdf.js and the Worker bundle stay within their size budgets', t => {
  const size=(p:string)=>statSync(dist(p)).size;
- const engine=['resolve/index-format.js','resolve/parse.js','resolve/match.js','syllabus-ui.js'].reduce((s,p)=>s+size(p),0);
+ const engine=['resolve/index-format.js','resolve/parse.js','resolve/match.js'].reduce((s,p)=>s+size(p),0),ui=size('syllabus-ui.js');
  const pdf=size('pdf.min.mjs')+size('pdf.worker.min.mjs');
  const bundle=gzipSync(readFileSync(dist('server/index.js'))).length;
- t.diagnostic(`engine ${engine} B · pdf.js ${pdf} B · Worker bundle ${bundle} B gzipped`);
- assert.ok(engine<=24*1024,`engine ${engine}`);
+ t.diagnostic(`engine ${engine} B · page UI ${ui} B · pdf.js ${pdf} B · Worker bundle ${bundle} B gzipped`);
+ assert.ok(engine<=16*1024,`engine ${engine}`);
+ assert.ok(ui<=24*1024,`page UI ${ui}`);
  // pdf.js is downloaded only when a student picks a PDF; the budget stops an accidental non-minified or legacy build.
  assert.ok(pdf<=2*1024*1024,`pdf.js ${pdf}`);
  // Cloudflare's free plan rejects Workers over 3 MB gzipped; keep headroom for content growth.
@@ -331,4 +332,20 @@ test('each student gets at most 15 new video searches a day; cached ones are fre
   assert.equal((await bob('GET','/videos/search?q=topic 99')).status,200,'other students are unaffected');
   assert.equal(yt.calls.filter(u=>u.pathname.endsWith('/search')).length,16);
  }finally{yt.restore()}
+});
+
+test('a pick plays in the site from the no-cookie host, without the player API, escaped', () => {
+ const html=run('syllabusPlayerHTML')('Berkeley <Sockets>',{id:vid(2),title:'"><script>x</script>',channel:'C',duration:65,madeForKids:true}) as string;
+ const src=/<iframe id="pickFrame" src="([^"]+)"/.exec(html)?.[1].replaceAll('&#38;','&');
+ assert.ok(src);
+ const url=new URL(src);
+ assert.equal(url.hostname,'www.youtube-nocookie.com');
+ assert.equal(url.pathname,'/embed/'+vid(2));
+ assert.equal(url.searchParams.get('enablejsapi'),null);
+ assert.doesNotMatch(html,/<script>/);
+ assert.match(html,/Your pick · Berkeley &#60;Sockets&#62;/);
+ assert.match(html,/C · 1:05 · Made for kids/);
+ assert.match(html,/href="https:\/\/www\.youtube\.com\/watch\?v=video2xxxxx"/);
+ const stale=run('syllabusPlayerHTML')('t',{id:vid(2),title:null,channel:null,duration:null,madeForKids:null}) as string;
+ assert.match(stale,/<h2 id="pickTitle" tabindex="-1">YouTube video<\/h2>/,'metadata the cron removed is not shown');
 });
