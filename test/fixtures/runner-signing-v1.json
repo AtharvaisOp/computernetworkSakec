@@ -1,0 +1,11 @@
+{
+ "about": "Contract v1 signing example for the Render runner (WS-E). signature = hex HMAC-SHA256(secret, method + \"\\n\" + path + \"\\n\" + timestamp + \"\\n\" + nonce + \"\\n\" + hex sha256(body)). Send headers x-runner-timestamp (Unix seconds, within 60 s), x-runner-nonce (16-64 of [A-Za-z0-9_-], fresh per request) and x-runner-signature.",
+ "secret": "runner-test-secret-0123456789abcdef",
+ "method": "POST",
+ "path": "/internal/jobs/claim",
+ "timestamp": "1765390000",
+ "nonce": "nonce-0123456789abcdef",
+ "body": "{}",
+ "bodySha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+ "signature": "46131ced5a632de04c14b3293ff7a765ad380708aed2540656e6dce64ea07ba6"
+}
