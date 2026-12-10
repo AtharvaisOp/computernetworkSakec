@@ -24,6 +24,10 @@ Edit the browser assets in `src/`. The TypeScript compiler checks and emits the 
 
 GitHub Actions installs the lockfile, type-checks, builds and tests pushes and pull requests on Ubuntu with Node 22, and checks the tracked output against the build. The Actions workflow only performs validation. GitHub Actions does not deploy the public Site. Start a release from the validated commit on `main`, then save and deploy it through ChatGPT Sites to the existing URL. Verify that the intended version is live.
 
+### Off-catalogue matching baseline
+
+`npm run build && node .build/scripts/eval/offcatalogue.cjs` measures what the syllabus matcher claims for the eight fixture syllabi whose subjects are not in the catalogue (`tcs`, `se`, `dwm`, `css`, `mc`, `ai`, `iot`, `dsip`). Add `--json` for machine-readable output. The labels in `test/fixtures/syllabi/offcatalogue.json` are a hand-labelled census of every phrase the parser produces from those syllabi, not only the ones the matcher flags. That makes the false-resolution rate a rate over all phrases that no catalogue entry teaches. A few phrases that an entry clearly teaches are labelled with it. Partial or context-dependent overlaps are listed under `borderline` for a person to decide, and are kept out of every rate. The script is a measurement, not a gate: CI does not run it, and it exits 0 whatever the numbers are. It exits 2 only if the fixture names a catalogue id that no longer exists. If the parser's output changes, it lists phrases without labels and labels without phrases so the census can be updated.
+
 Exam dates and exam windows are in `src/exams.ts`. Set `startTime` and `endTime` in 24-hour `HH:MM` IST. The countdown updates every second and targets the scheduled start, shows the exam as underway until the scheduled end, and then highlights the next exam. If an entry has only a date, the planner counts down to the start of that day and marks it “Today” until midnight IST.
 
 ## Module 4: Transport Layer
