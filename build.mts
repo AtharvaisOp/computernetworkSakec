@@ -1,5 +1,6 @@
 import {readFile,writeFile,mkdir,copyFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
+import {publicRevision,runGit,withRevisionMarker} from './scripts/build-id.cjs';
 const assets:Record<string,string>={},assetAliases:Record<string,string>={};
 for(const name of ['index.html','style.css','data.js','m4-data.js','compiler-content.js','compiler-lectures.js','compiler.js','schema.js','recall-model.js','quiz-schema.js','cards.js','quiz.js','topic-notes.js','m4-notes.js','player.js','exams.js','recall-ui.js','resolve/index-format.js','resolve/parse.js','resolve/match.js','syllabus-ui.js','app.js'])assets['/'+name]=await readFile((name.endsWith('.js')?'.build/src/':'src/')+name,'utf8');
 // New documents select the exact scripts and CSS for this build across a rolling deploy.
@@ -10,6 +11,12 @@ assets['/index.html']=assets['/index.html'].replace(/((?:src|href)=")(\/(?:[-a-z
  assetAliases[versioned]=url;
  return open+versioned+close;
 });
+// Release builds only (PUBLIC_BUILD_ID=1): mark the verified public commit; skip it when that cannot be proven.
+if(process.env.PUBLIC_BUILD_ID==='1'){
+ const sha=publicRevision(runGit(process.cwd()));
+ if(sha)assets['/index.html']=withRevisionMarker(assets['/index.html'],sha);
+ else console.warn('PUBLIC_BUILD_ID: no build-revision marker (tree not clean, origin not the public repo, or HEAD not on origin/main).');
+}
 // pdf.js stays at fixed URLs: it is loaded by dynamic import and as a module worker, not from index.html.
 for(const name of ['pdf.min.mjs','pdf.worker.min.mjs'])assets['/'+name]=await readFile('node_modules/pdfjs-dist/build/'+name,'utf8');
 await mkdir('dist/resolve',{recursive:true});

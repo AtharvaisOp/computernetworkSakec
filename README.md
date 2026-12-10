@@ -24,6 +24,8 @@ Edit the browser assets in `src/`. The TypeScript compiler checks and emits the 
 
 GitHub Actions installs the lockfile, type-checks, builds and tests pushes and pull requests on Ubuntu with Node 22, and checks the tracked output against the build. The Actions workflow only performs validation. GitHub Actions does not deploy the public Site. Start a release from the validated commit on `main`, then save and deploy it through ChatGPT Sites to the existing URL. Verify that the intended version is live.
 
+For a release build, run `PUBLIC_BUILD_ID=1 npm run build` from a clean checkout of that commit after `git fetch origin main`. The served page then carries `<meta name="build-revision" content="<commit>">`, so anyone can confirm the live commit from the public page. The marker is added only when the tree is clean (untracked files included), `origin` is the public GitHub repository and the commit is already on `origin/main`; otherwise the build prints a notice and leaves it out. Ordinary builds and the tracked `dist/` never carry it, so the CI output check is unaffected.
+
 Exam dates and exam windows are in `src/exams.ts`. Set `startTime` and `endTime` in 24-hour `HH:MM` IST. The countdown updates every second and targets the scheduled start, shows the exam as underway until the scheduled end, and then highlights the next exam. If an entry has only a date, the planner counts down to the start of that day and marks it “Today” until midnight IST.
 
 ## Module 4: Transport Layer
