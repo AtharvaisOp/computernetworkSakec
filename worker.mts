@@ -19,6 +19,7 @@ interface Environment {
  SESSION_SECRET?:string;
  HYPERDRIVE?:{connectionString:string};
  DB?:Queryable; // tests: an in-process Postgres in place of Hyperdrive
+ YOUTUBE_API_KEY?:string; // WS-F video search; unset means "Find videos" answers 503
 }
 type BodyResult = {status:400|413;data?:never}|{data:unknown;status?:never};
 // Build injects the assets and the same validation used by the dashboard.
@@ -71,7 +72,8 @@ async function savedSyllabi(request:Request,url:URL,env:Environment,user:string)
  if(request.headers.get('X-Notebook-Account')!==encodeURIComponent(user))return reply({error:'Account changed'},409);
  if(request.method!=='GET'&&request.headers.get('origin')!==url.origin)return reply({},403);
  if(!env.DB&&!env.HYPERDRIVE)return reply({error:'Storage unavailable'},503);
- const id=url.pathname==='/syllabi'?null:url.pathname.slice('/syllabi/'.length);
+ const [id=null,sub]=url.pathname==='/syllabi'?[]:url.pathname.slice('/syllabi/'.length).split('/');
+ if(id!==null&&!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id))return reply({error:'Not found'},404);
  let body:unknown;
  if(id===null&&request.method==='POST'){
   if(request.headers.get('content-type')?.split(';',1)[0].trim().toLowerCase()!=='application/json')return reply({},415);
@@ -83,21 +85,113 @@ async function savedSyllabi(request:Request,url:URL,env:Environment,user:string)
   if(typeof title!=='string'||!title.trim()||title.trim().length>80||!validResolutionReport(report,syllabusIndex))return reply({error:'Invalid syllabus'},400);
   body=[title.trim(),JSON.stringify(cleanReport(report))];
  }
+ let pick:{item:number;videoId:string|null}|null=null;
+ if(id&&sub==='picks'&&request.method==='PUT'){
+  if(request.headers.get('content-type')?.split(';',1)[0].trim().toLowerCase()!=='application/json')return reply({},415);
+  const read=await readProgressJSON(request,1000);
+  if(read.status)return reply({},read.status);
+  const {item,videoId}=(read.data??{}) as {item?:unknown;videoId?:unknown};
+  if(!Number.isInteger(item)||(item as number)<0||(item as number)>999||(videoId!==null&&(typeof videoId!=='string'||!/^[\w-]{11}$/.test(videoId))))return reply({error:'Invalid pick'},400);
+  pick={item:item as number,videoId:videoId as string|null};
+ }
  try{return await withDb(env,async db=>{
-  if(id===null&&request.method==='GET')return reply((await db.query(
-   'SELECT id, title, report, created_at FROM saved_syllabus WHERE user_id=$1 ORDER BY created_at DESC',[user])).rows
-   .map(r=>({id:r.id,title:r.title,report:r.report,savedAt:new Date(r.created_at).toISOString()})));
+  if(id===null&&request.method==='GET'){
+   const picks=new Map<string,Record<number,PickedVideo>>();
+   for(const p of (await db.query(`SELECT p.syllabus_id, p.item, p.yt_video_id, v.title, v.channel, v.duration_s, v.made_for_kids
+    FROM syllabus_pick p JOIN saved_syllabus s ON s.id=p.syllabus_id LEFT JOIN video v ON v.yt_video_id=p.yt_video_id WHERE s.user_id=$1`,[user])).rows)
+    picks.set(p.syllabus_id,{...picks.get(p.syllabus_id),[p.item]:{id:p.yt_video_id,title:p.title,channel:p.channel,duration:p.duration_s,madeForKids:p.made_for_kids}});
+   return reply((await db.query('SELECT id, title, report, created_at FROM saved_syllabus WHERE user_id=$1 ORDER BY created_at DESC',[user])).rows
+    .map(r=>({id:r.id,title:r.title,report:r.report,savedAt:new Date(r.created_at).toISOString(),picks:picks.get(r.id)??{}})));
+  }
   if(id===null&&request.method==='POST'){
    // shortcut: the per-user cap is checked in the same statement but not locked, so racing saves can pass it by one or two; fine for a soft cap.
    const row=(await db.query(`INSERT INTO saved_syllabus (user_id, title, report)
     SELECT $1, $2, $3::jsonb WHERE (SELECT count(*) FROM saved_syllabus WHERE user_id=$1) < $4 RETURNING id`,[user,...body as string[],syllabusSaveLimit])).rows[0];
    return row?reply({id:row.id},201):reply({error:'You can keep '+syllabusSaveLimit+' saved syllabi; delete one first.'},409);
   }
-  if(id&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id)&&request.method==='DELETE')
+  if(id&&!sub&&request.method==='DELETE')
    return (await db.query('DELETE FROM saved_syllabus WHERE id=$1 AND user_id=$2 RETURNING id',[id,user])).rows.length
     ?new Response(null,{status:204,headers:safeHeaders}):reply({error:'Not found'},404);
-  return reply({},id&&request.method!=='DELETE'?405:404);
+  if(pick){
+   const own=(await db.query("SELECT jsonb_array_length(report->'items') AS n FROM saved_syllabus WHERE id=$1 AND user_id=$2",[id,user])).rows[0];
+   if(!own)return reply({error:'Not found'},404);
+   if(pick.item>=own.n)return reply({error:'Invalid pick'},400);
+   if(pick.videoId===null)await db.query('DELETE FROM syllabus_pick WHERE syllabus_id=$1 AND item=$2',[id,pick.item]);
+   else{
+    // Only a video a YouTube search returned can be picked, never an ID typed by the client.
+    if(!(await db.query('SELECT 1 FROM video WHERE yt_video_id=$1',[pick.videoId])).rows.length)return reply({error:'Search for this topic again, then pick.'},400);
+    await db.query(`INSERT INTO syllabus_pick (syllabus_id, item, yt_video_id) VALUES ($1,$2,$3)
+     ON CONFLICT (syllabus_id, item) DO UPDATE SET yt_video_id=EXCLUDED.yt_video_id, picked_at=now()`,[id,pick.item,pick.videoId]);
+   }
+   return new Response(null,{status:204,headers:safeHeaders});
+  }
+  return reply({},!id||(sub&&sub!=='picks')?404:405);
  })}catch{return reply({error:'Storage unavailable'},503)}
+}
+// WS-F: YouTube Data API. Results are shown unmodified, in YouTube's order; nothing is ranked or filtered.
+// API data is display-only and is refreshed or deleted before it is ytMaxAgeDays old (policy limit: 30).
+const ytSearchDailyCap=80; // 100 units each: 8,000 of the default 10,000 daily units, leaving room for videos.list
+const ytMaxAgeDays=28,ytRefreshDays=20;
+const ytSeconds=(iso:unknown)=>{const m=/^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/.exec(String(iso??''));return m?Number(m[1]??0)*3600+Number(m[2]??0)*60+Number(m[3]??0):null};
+async function ytGet(env:Environment,path:string,params:Record<string,string>):Promise<any>{
+ const u=new URL('https://www.googleapis.com/youtube/v3/'+path);
+ u.search=new URLSearchParams({...params,key:env.YOUTUBE_API_KEY!}).toString();
+ const res=await fetch(u);
+ if(!res.ok)throw new Error('YouTube API '+res.status);
+ return res.json();
+}
+// videos.list: 1 unit per 50 IDs; supplies duration, embeddability and the Made-for-Kids flag.
+async function ytDetails(env:Environment,ids:string[]):Promise<Map<string,any>>{
+ const out=new Map<string,any>();
+ for(let i=0;i<ids.length;i+=50)for(const v of (await ytGet(env,'videos',{part:'snippet,contentDetails,status',id:ids.slice(i,i+50).join(',')})).items??[])out.set(v.id,v);
+ return out;
+}
+const ytVideo=(id:string,v:any,snippet?:any):FoundVideo=>({id,title:String(v?.snippet?.title??snippet?.title??''),channel:String(v?.snippet?.channelTitle??snippet?.channelTitle??''),
+ duration:ytSeconds(v?.contentDetails?.duration),madeForKids:typeof v?.status?.madeForKids==='boolean'?v.status.madeForKids:null,embeddable:typeof v?.status?.embeddable==='boolean'?v.status.embeddable:null});
+const ytStore=(db:Queryable,videos:FoundVideo[])=>videos.length?db.query(`INSERT INTO video (yt_video_id, title, channel, duration_s, made_for_kids, embeddable, fetched_at)
+ SELECT v->>'id', v->>'title', v->>'channel', (v->>'duration')::int, (v->>'madeForKids')::boolean, (v->>'embeddable')::boolean, now() FROM jsonb_array_elements($1::jsonb) v
+ ON CONFLICT (yt_video_id) DO UPDATE SET title=EXCLUDED.title, channel=EXCLUDED.channel, duration_s=EXCLUDED.duration_s,
+  made_for_kids=EXCLUDED.made_for_kids, embeddable=EXCLUDED.embeddable, fetched_at=now()`,[JSON.stringify(videos)]):Promise.resolve();
+/** "Find videos" for a topic the site does not cover: YouTube's own results, cached and shared per query. */
+async function findVideos(request:Request,url:URL,env:Environment,user:string):Promise<Response>{
+ const reply=(value:unknown,status=200)=>Response.json(value,{status,headers:{...safeHeaders,'cache-control':'private, no-store'}});
+ if(!user)return reply({error:'Sign-in required'},401);
+ if(request.headers.get('X-Notebook-Account')!==encodeURIComponent(user))return reply({error:'Account changed'},409);
+ if(request.method!=='GET')return reply({},405);
+ if(!env.YOUTUBE_API_KEY)return reply({error:'Video search is not set up yet.'},503);
+ if(!env.DB&&!env.HYPERDRIVE)return reply({error:'Storage unavailable'},503);
+ const q=(url.searchParams.get('q')??'').normalize('NFKC').toLowerCase().replace(/\s+/g,' ').trim().slice(0,100);
+ if(q.length<2)return reply({error:'Search text missing'},400);
+ try{return await withDb(env,async db=>{
+  const hit=(await db.query('SELECT results FROM search_cache WHERE query_norm=$1 AND fetched_at > now() - make_interval(days => $2)',[q,ytMaxAgeDays])).rows[0];
+  if(hit)return reply({results:hit.results});
+  // shortcut: one global cap, not per user; add per-user limits if one account starts using most of it.
+  if(Number((await db.query("SELECT count(*) AS n FROM search_cache WHERE fetched_at > now() - interval '1 day'")).rows[0].n)>=ytSearchDailyCap)
+   return reply({error:'Video search has reached today\'s limit. Try again tomorrow.'},429);
+  const found:any[]=(await ytGet(env,'search',{part:'snippet',type:'video',videoEmbeddable:'true',relevanceLanguage:'en',maxResults:'10',q:q+' lecture'})).items??[];
+  const ids=found.map(f=>f?.id?.videoId).filter((id):id is string=>typeof id==='string'&&/^[\w-]{11}$/.test(id));
+  const details=await ytDetails(env,ids);
+  const results=ids.map(id=>ytVideo(id,details.get(id),found.find(f=>f.id.videoId===id)?.snippet));
+  await ytStore(db,results);
+  await db.query(`INSERT INTO search_cache (query_norm, results, fetched_at) VALUES ($1,$2::jsonb,now())
+   ON CONFLICT (query_norm) DO UPDATE SET results=EXCLUDED.results, fetched_at=now()`,[q,JSON.stringify(results)]);
+  return reply({results});
+ })}catch{return reply({error:'Video search failed. Try again later.'},502)}
+}
+/** Daily cron: no YouTube API data reaches ytMaxAgeDays in the database (RULES.md 24). */
+async function refreshYouTube(env:Environment){
+ await withDb(env,async db=>{
+  await db.query('DELETE FROM search_cache WHERE fetched_at <= now() - make_interval(days => $1)',[ytMaxAgeDays]);
+  // Picked videos are refreshed; the rest were only needed while their search was cached.
+  const ids=(await db.query(`SELECT v.yt_video_id FROM video v WHERE v.fetched_at <= now() - make_interval(days => $1)
+   AND EXISTS (SELECT 1 FROM syllabus_pick p WHERE p.yt_video_id=v.yt_video_id) LIMIT 5000`,[ytRefreshDays])).rows.map(r=>r.yt_video_id as string);
+  if(ids.length&&env.YOUTUBE_API_KEY){
+   try{const details=await ytDetails(env,ids);await ytStore(db,[...details].map(([id,v])=>ytVideo(id,v)))}
+   catch{} // the delete below still runs, so a failed refresh can only remove data, never keep it too long
+  }
+  // Deleted on YouTube, refresh failed, or never picked: the metadata goes; a pick keeps only its video ID.
+  await db.query('DELETE FROM video WHERE fetched_at <= now() - make_interval(days => $1)',[ytMaxAgeDays]);
+ });
 }
 const encoder=new TextEncoder();
 const b64url=(bytes:ArrayBuffer|Uint8Array)=>btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
@@ -196,6 +290,7 @@ export default {async fetch(request:Request,env:Environment):Promise<Response>{
   :request.headers.get('oai-authenticated-user-id')||'';
  // Saved syllabi need Postgres, so ChatGPT Sites mode serves them as unknown paths.
  if(google&&(url.pathname==='/syllabi'||url.pathname.startsWith('/syllabi/')))return savedSyllabi(request,url,env,user);
+ if(google&&url.pathname==='/videos/search')return findVideos(request,url,env,user);
  if(url.pathname!=='/progress'){
   if(!['GET','HEAD'].includes(request.method))return new Response(null,{status:405,headers:{...safeHeaders,allow:'GET, HEAD'}});
   const path=url.pathname==='/'?'/index.html':(assetAliases[url.pathname]??url.pathname);
@@ -239,4 +334,5 @@ export default {async fetch(request:Request,env:Environment):Promise<Response>{
   if(google)return env.DB||env.HYPERDRIVE?await withDb(env,db=>handle(postgresProgress(db))):reply({error:'Storage unavailable'},503);
   return env.BUCKET?await handle(env.BUCKET):reply({error:'Storage unavailable'},503);
  }catch{return reply({error:'Storage unavailable'},503)}
-}}
+},
+async scheduled(_controller:unknown,env:Environment):Promise<void>{if(env.GOOGLE_CLIENT_ID)await refreshYouTube(env)}}
