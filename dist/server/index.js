@@ -3533,11 +3533,12 @@ async function runnerApi(request, url, env) {
     }
     if (!data || typeof data !== 'object' || Array.isArray(data))
         return reply({ error: 'Invalid JSON' }, 400);
-    const route = /^\/internal\/jobs\/(?:(claim)|([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/(heartbeat|finish|steps\/([a-z][a-z0-9_]{0,39})))$/.exec(url.pathname);
+    const route = /^\/internal\/jobs\/(?:(claim)|([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/(heartbeat|finish|drafts\/content|steps\/([a-z][a-z0-9_]{0,39})))$/.exec(url.pathname);
     if (!route)
         return reply({ error: 'Not found' }, 404);
     const [, claim, id, action, step] = route;
-    if (request.method !== (step ? 'PUT' : 'POST'))
+    const draft = action === 'drafts/content';
+    if (request.method !== (step || draft ? 'PUT' : 'POST'))
         return reply({}, 405);
     const attempt = data.attempt;
     if (!claim && !(Number.isInteger(attempt) && attempt >= 1 && attempt <= runnerMaxAttempts))
@@ -3549,6 +3550,9 @@ async function runnerApi(request, url, env) {
             || (data.model !== undefined && data.model !== null && (typeof data.model !== 'string' || data.model.length > 200)))
             return reply({ error: 'Invalid step' }, 400);
     }
+    const content = draft ? contentDraft(data) : null;
+    if (draft && !content)
+        return reply({ error: 'Invalid draft' }, 400);
     if (action === 'finish' && (!['done', 'failed', 'waiting'].includes(data.status) || (data.reason !== undefined && data.reason !== null && (typeof data.reason !== 'string' || data.reason.length > 500))))
         return reply({ error: 'Invalid finish' }, 400);
     if (action === 'heartbeat' && data.spend !== undefined && (typeof data.spend !== 'object' || data.spend === null || Array.isArray(data.spend) || JSON.stringify(data.spend).length > 2000))
@@ -3578,6 +3582,12 @@ async function runnerApi(request, url, env) {
                 return (await db.query(`UPDATE job SET status=$3, reason=$4, lease_until=NULL, updated_at=now() WHERE ${owns} RETURNING id`, [id, attempt, data.status, data.reason ?? null])).rows.length ? done() : reply({ error: 'Lease lost' }, 409);
             if (!(await db.query(`SELECT 1 FROM job WHERE ${owns}`, [id, attempt])).rows.length)
                 return reply({ error: 'Lease lost' }, 409);
+            // One draft per (job, concept): a resumed job replaying this write never duplicates or changes it.
+            if (content) {
+                await db.query(`INSERT INTO content_draft (job_id, concept, module, note, cards, dropped, model, prompt_version)
+    VALUES ($1,$2,$3,$4::jsonb,$5::jsonb,$6::jsonb,$7,$8) ON CONFLICT DO NOTHING`, [id, content.concept, content.module, JSON.stringify(content.note), JSON.stringify(content.cards), JSON.stringify(content.dropped), content.model, content.prompt_version]);
+                return done();
+            }
             // Idempotent: the first output stored for (step, input) wins, so a replayed step never duplicates or overwrites.
             await db.query(`INSERT INTO job_step (job_id, step, input_sha256, output, model, tokens_in, tokens_out, yt_units, ms)
    VALUES ($1,$2,$3,$4::jsonb,$5,$6,$7,$8,$9) ON CONFLICT DO NOTHING`, [id, step, data.input_sha256, JSON.stringify(data.output), data.model ?? null, count(data.tokens_in), count(data.tokens_out), count(data.yt_units), count(data.ms)]);
@@ -3587,6 +3597,28 @@ async function runnerApi(request, url, env) {
     catch {
         return reply({ error: 'Storage unavailable' }, 503);
     }
+}
+// Generated text is shown to people later: plain text only, no links or HTML (design §8, threat 5). The runner checks the same rules.
+const plainText = (v, max) => typeof v === 'string' && v.trim().length > 0 && v.length <= max && !/:\/\/|www\.|<[a-z\/!]/i.test(v);
+/** A runner's concept draft, re-validated here because the Worker owns what is stored; null if anything is off. */
+function contentDraft(d) {
+    const n = d.note, cards = d.cards, dropped = d.dropped;
+    if (typeof d.concept !== 'string' || !/^[a-z0-9-]{1,64}$/.test(d.concept) || !plainText(d.module, 200) || !plainText(d.prompt_version, 100))
+        return null;
+    if (d.model !== undefined && d.model !== null && (typeof d.model !== 'string' || d.model.length > 200))
+        return null;
+    if (!n || typeof n !== 'object' || !plainText(n.summary, 1200) || !Array.isArray(n.key_points) || n.key_points.length < 1 || n.key_points.length > 6 || !n.key_points.every((p) => plainText(p, 300))
+        || !(n.formula === null || plainText(n.formula, 300)) || !plainText(n.common_exam_question, 300))
+        return null;
+    if (!Array.isArray(cards) || cards.length > 5 || !cards.every((c) => c && ['definition', 'why', 'compare', 'numerical'].includes(c.kind) && plainText(c.front, 200) && plainText(c.back, 400)
+        && (c.nli === undefined || (typeof c.nli === 'number' && c.nli >= 0 && c.nli <= 1))))
+        return null;
+    if (!Array.isArray(dropped) || dropped.length > 20 || !dropped.every((x) => x && typeof x.front === 'string' && x.front.length <= 400 && typeof x.reason === 'string' && x.reason.length <= 100))
+        return null;
+    return { concept: d.concept, module: d.module.trim(), prompt_version: d.prompt_version, model: (d.model ?? null),
+        note: { summary: n.summary.trim(), key_points: n.key_points.map((p) => p.trim()), formula: n.formula === null ? null : n.formula.trim(), common_exam_question: n.common_exam_question.trim() },
+        cards: cards.map((c) => ({ kind: c.kind, front: c.front.trim(), back: c.back.trim(), ...(c.nli === undefined ? {} : { nli: c.nli }) })),
+        dropped: dropped.map((x) => ({ front: x.front, reason: x.reason })) };
 }
 /** Daily cron: no YouTube API data reaches ytMaxAgeDays in the database (RULES.md 24). */
 async function refreshYouTube(env) {
