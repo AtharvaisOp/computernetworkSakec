@@ -3497,6 +3497,97 @@ async function kidsVideos(request, env) {
         return reply({ error: 'Storage unavailable' }, 503);
     }
 }
+// ── Internal job API for the Render runner (design §6.3, §9). Contract version 1. ──
+// Every request is signed: hex HMAC-SHA256(RUNNER_SECRET, METHOD + "\n" + path + "\n" + timestamp + "\n" + nonce + "\n" + hex sha256(body)),
+// sent as x-runner-signature with x-runner-timestamp (Unix seconds, ±60 s) and x-runner-nonce (16–64 of [A-Za-z0-9_-], fresh per request).
+// Each nonce is accepted once. Example: test/fixtures/runner-signing-v1.json.
+const runnerLeaseMinutes = 5, runnerMaxAttempts = 3, runnerBodyLimit = 1000000, runnerSkewSeconds = 60;
+const hex = (bytes) => [...new Uint8Array(bytes)].map(b => b.toString(16).padStart(2, '0')).join('');
+async function runnerApi(request, url, env) {
+    const reply = (value, status = 200) => Response.json(value, { status, headers: { ...safeHeaders, 'cache-control': 'no-store' } });
+    const done = () => new Response(null, { status: 204, headers: safeHeaders });
+    if (!env.RUNNER_SECRET)
+        return reply({ error: 'Runner API is not configured' }, 503);
+    // Browsers always send one of these on cross-site requests; the runner never does.
+    if (request.headers.has('origin') || request.headers.has('sec-fetch-site'))
+        return reply({}, 403);
+    if (Number(request.headers.get('content-length') ?? 0) > runnerBodyLimit)
+        return reply({}, 413);
+    const body = await request.arrayBuffer();
+    if (body.byteLength > runnerBodyLimit)
+        return reply({}, 413);
+    const timestamp = request.headers.get('x-runner-timestamp') ?? '', nonce = request.headers.get('x-runner-nonce') ?? '', signature = request.headers.get('x-runner-signature') ?? '';
+    if (!/^\d{1,12}$/.test(timestamp) || Math.abs(Date.now() / 1000 - Number(timestamp)) > runnerSkewSeconds || !/^[\w-]{16,64}$/.test(nonce) || !/^[0-9a-f]{64}$/.test(signature))
+        return reply({ error: 'Unsigned' }, 401);
+    const message = request.method + '\n' + url.pathname + '\n' + timestamp + '\n' + nonce + '\n' + hex(await crypto.subtle.digest('SHA-256', body));
+    if (!await crypto.subtle.verify('HMAC', await hmacKey(env.RUNNER_SECRET), Uint8Array.from(signature.match(/../g), h => parseInt(h, 16)), encoder.encode(message)))
+        return reply({ error: 'Unsigned' }, 401);
+    let data = {};
+    if (body.byteLength) {
+        try {
+            data = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(body));
+        }
+        catch {
+            return reply({ error: 'Invalid JSON' }, 400);
+        }
+    }
+    if (!data || typeof data !== 'object' || Array.isArray(data))
+        return reply({ error: 'Invalid JSON' }, 400);
+    const route = /^\/internal\/jobs\/(?:(claim)|([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/(heartbeat|finish|steps\/([a-z][a-z0-9_]{0,39})))$/.exec(url.pathname);
+    if (!route)
+        return reply({ error: 'Not found' }, 404);
+    const [, claim, id, action, step] = route;
+    if (request.method !== (step ? 'PUT' : 'POST'))
+        return reply({}, 405);
+    const attempt = data.attempt;
+    if (!claim && !(Number.isInteger(attempt) && attempt >= 1 && attempt <= runnerMaxAttempts))
+        return reply({ error: 'attempt missing' }, 400);
+    const count = (v) => v === undefined || v === null ? null : Number.isInteger(v) && v >= 0 && v < 2 ** 31 ? v : NaN;
+    if (step) {
+        const nums = ['tokens_in', 'tokens_out', 'yt_units', 'ms'].map(k => count(data[k]));
+        if (typeof data.input_sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(data.input_sha256) || data.output === undefined || nums.some(Number.isNaN)
+            || (data.model !== undefined && data.model !== null && (typeof data.model !== 'string' || data.model.length > 200)))
+            return reply({ error: 'Invalid step' }, 400);
+    }
+    if (action === 'finish' && (!['done', 'failed', 'waiting'].includes(data.status) || (data.reason !== undefined && data.reason !== null && (typeof data.reason !== 'string' || data.reason.length > 500))))
+        return reply({ error: 'Invalid finish' }, 400);
+    if (action === 'heartbeat' && data.spend !== undefined && (typeof data.spend !== 'object' || data.spend === null || Array.isArray(data.spend) || JSON.stringify(data.spend).length > 2000))
+        return reply({ error: 'Invalid spend' }, 400);
+    try {
+        return await withDb(env, async (db) => {
+            await db.query("DELETE FROM internal_nonce WHERE seen_at < now() - interval '5 minutes'");
+            if (!(await db.query('INSERT INTO internal_nonce (nonce) VALUES ($1) ON CONFLICT DO NOTHING RETURNING nonce', [nonce])).rows.length)
+                return reply({ error: 'Replayed request' }, 409);
+            if (claim) {
+                await db.query(`UPDATE job SET status='failed', reason='Gave up after ${runnerMaxAttempts} attempts', lease_until=NULL, updated_at=now()
+    WHERE status='running' AND lease_until < now() AND attempts >= $1`, [runnerMaxAttempts]);
+                // Oldest claimable job: queued, or running with an expired lease (its runner died); SKIP LOCKED keeps two claims apart.
+                const job = (await db.query(`UPDATE job SET status='running', attempts=attempts+1, lease_until=now()+make_interval(mins => $1), updated_at=now()
+    WHERE id=(SELECT id FROM job WHERE (status='queued' OR (status='running' AND lease_until < now())) AND attempts < $2
+     ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED) RETURNING id, kind, input, attempts, lease_until`, [runnerLeaseMinutes, runnerMaxAttempts])).rows[0];
+                if (!job)
+                    return done();
+                const steps = (await db.query('SELECT step, input_sha256, output FROM job_step WHERE job_id=$1 ORDER BY created_at', [job.id])).rows;
+                return reply({ job: { id: job.id, kind: job.kind, input: job.input, attempt: job.attempts, leaseUntil: new Date(job.lease_until).toISOString() }, stepsDone: steps });
+            }
+            // Every write names its attempt: a runner whose lease expired and was re-claimed is refused.
+            const owns = `id=$1 AND status='running' AND attempts=$2 AND lease_until > now()`;
+            if (action === 'heartbeat')
+                return (await db.query(`UPDATE job SET lease_until=now()+make_interval(mins => $3), spend=coalesce($4::jsonb, spend), updated_at=now() WHERE ${owns} RETURNING id`, [id, attempt, runnerLeaseMinutes, data.spend === undefined ? null : JSON.stringify(data.spend)])).rows.length ? done() : reply({ error: 'Lease lost' }, 409);
+            if (action === 'finish')
+                return (await db.query(`UPDATE job SET status=$3, reason=$4, lease_until=NULL, updated_at=now() WHERE ${owns} RETURNING id`, [id, attempt, data.status, data.reason ?? null])).rows.length ? done() : reply({ error: 'Lease lost' }, 409);
+            if (!(await db.query(`SELECT 1 FROM job WHERE ${owns}`, [id, attempt])).rows.length)
+                return reply({ error: 'Lease lost' }, 409);
+            // Idempotent: the first output stored for (step, input) wins, so a replayed step never duplicates or overwrites.
+            await db.query(`INSERT INTO job_step (job_id, step, input_sha256, output, model, tokens_in, tokens_out, yt_units, ms)
+   VALUES ($1,$2,$3,$4::jsonb,$5,$6,$7,$8,$9) ON CONFLICT DO NOTHING`, [id, step, data.input_sha256, JSON.stringify(data.output), data.model ?? null, count(data.tokens_in), count(data.tokens_out), count(data.yt_units), count(data.ms)]);
+            return done();
+        });
+    }
+    catch {
+        return reply({ error: 'Storage unavailable' }, 503);
+    }
+}
 /** Daily cron: no YouTube API data reaches ytMaxAgeDays in the database (RULES.md 24). */
 async function refreshYouTube(env) {
     await withDb(env, async (db) => {
@@ -3655,6 +3746,9 @@ export default { async fetch(request, env) {
         if (google && url.pathname === '/videos/search')
             return findVideos(request, url, env, user);
         // ChatGPT Sites mode has no lookups: an empty list, so the player's request does not 404 on every page.
+        // The runner API needs Postgres, so ChatGPT Sites mode serves it as unknown paths.
+        if (google && url.pathname.startsWith('/internal/'))
+            return runnerApi(request, url, env);
         if (url.pathname === '/videos/kids')
             return google ? kidsVideos(request, env) : Response.json({ madeForKids: [] }, { headers: { ...safeHeaders, 'cache-control': 'public, max-age=3600' } });
         if (url.pathname !== '/progress') {
@@ -3722,5 +3816,10 @@ export default { async fetch(request, env) {
             return reply({ error: 'Storage unavailable' }, 503);
         }
     },
-    async scheduled(_controller, env) { if (env.GOOGLE_CLIENT_ID)
-        await refreshYouTube(env); } };
+    async scheduled(_controller, env) {
+        if (!env.GOOGLE_CLIENT_ID)
+            return;
+        // Jobs parked on a provider's daily cap resume after 00:00 UTC with fresh attempts (design §6.3).
+        await withDb(env, db => db.query("UPDATE job SET status='queued', attempts=0, updated_at=now() WHERE status='waiting'"));
+        await refreshYouTube(env);
+    } };
