@@ -60,5 +60,5 @@ test('real git: marker only while the tree is clean and HEAD is on origin/main',
 test('ordinary builds (npm test builds first) leave the marker out',()=>{
   if(process.env.PUBLIC_BUILD_ID==='1')return;
   assert.doesNotMatch(readFileSync('dist/index.html','utf8'),/build-revision/);
-  assert.doesNotMatch(readFileSync('dist/server/index.js','utf8'),/build-revision" content=/);
+  assert.doesNotMatch(readFileSync('dist/server/index.js','utf8'),/build-revision/);
 });
