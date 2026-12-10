@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {PGlite} from '@electric-sql/pglite';
-import {backup,migrate,restore,tables} from '../scripts/db/db.cjs';
+import {backup,migrate,restore,tables,transientTables} from '../scripts/db/db.cjs';
 import {loadContent,seed} from '../scripts/seed/seed.cjs';
 
 // PGlite is real Postgres compiled to WASM: the same migration and seed code Render will run.
@@ -84,7 +84,7 @@ test('seed is driven by the catalogue and rejects content it cannot place', asyn
 test('backup lists every table and restores into a fresh database unchanged', async () => {
   const db=await seeded;
   const {rows}=await db.query<Row>("SELECT table_name FROM information_schema.tables WHERE table_schema='public' AND table_name<>'schema_migration'");
-  assert.deepEqual(rows.map(r=>r.table_name).sort(),[...tables].sort());
+  assert.deepEqual(rows.map(r=>r.table_name).sort(),[...tables,...transientTables].sort());
   await db.query(`INSERT INTO app_user (google_sub) VALUES ('sub-1')`);
   await db.query(`INSERT INTO progress_doc (user_id,scope,version,json) SELECT id,'cn',3,'{"done":["m3-l01"]}' FROM app_user`);
   const copy=await fresh();

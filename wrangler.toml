@@ -1,5 +1,5 @@
 # Cloudflare Worker for the study site. `npm run build` first: dist/server/index.js holds the assets.
-# Secrets (never in this file): npx wrangler secret put GOOGLE_CLIENT_SECRET / SESSION_SECRET
+# Secrets (never in this file): npx wrangler secret put GOOGLE_CLIENT_SECRET / SESSION_SECRET / YOUTUBE_API_KEY
 # Do not bind an R2 bucket called BUCKET here: that binding means "ChatGPT Sites" to the worker.
 name = "exam-planner"
 main = "dist/server/index.js"
@@ -17,3 +17,7 @@ binding = "HYPERDRIVE"
 # From: npx wrangler hyperdrive create exam-planner-db --caching-disabled --connection-string="<Render external database URL>"
 # Caching must stay off: Hyperdrive would otherwise serve progress reads up to a minute stale and saves would fail.
 id = "74a21a2b88b844df8ec725fb357d5745"  # exam-planner-db, caching disabled
+
+[triggers]
+# WS-F: daily refresh/delete of YouTube API data, so none is ever 28 days old (policy limit: 30).
+crons = ["30 2 * * *"]

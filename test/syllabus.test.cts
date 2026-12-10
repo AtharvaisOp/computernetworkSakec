@@ -149,3 +149,133 @@ test('the saved list escapes titles and shows counts', () => {
  assert.match(html,/data-open="a&#34;b"/);
  assert.doesNotMatch(html,/<b>CN<\/b>/);
 });
+
+// WS-F: "Find videos". YouTube is stubbed; the stub records every call so quota use is checked too.
+function stubYouTube(videos:Record<string,{title:string;kids?:boolean;duration?:string}>,order:string[]){
+ const calls:URL[]=[];
+ const real=globalThis.fetch;
+ globalThis.fetch=(async(input:RequestInfo|URL)=>{
+  const u=new URL(String(input instanceof Request?input.url:input));
+  if(u.hostname!=='www.googleapis.com')return real(input);
+  calls.push(u);
+  if(u.searchParams.get('key')!=='yt-key')return new Response('{}',{status:403});
+  if(u.pathname.endsWith('/search'))return Response.json({items:order.map(id=>({id:{kind:'youtube#video',videoId:id},snippet:{title:'escaped &amp; '+id,channelTitle:'C'}}))});
+  return Response.json({items:u.searchParams.get('id')!.split(',').filter(id=>videos[id]).map(id=>({id,
+   snippet:{title:videos[id].title,channelTitle:'Chan '+id},contentDetails:{duration:videos[id].duration??'PT1H2M3S'},status:{embeddable:true,madeForKids:videos[id].kids??false}}))});
+ }) as typeof fetch;
+ return {calls,restore:()=>{globalThis.fetch=real}};
+}
+const vid=(n:number)=>('video'+n).padEnd(11,'x');
+
+test('Find videos shows YouTube results unmodified, caches them per query and keeps a daily cap', async () => {
+ const {db,env,user}=await savedSetup();
+ const alice=await user('alice');
+ assert.equal((await alice('GET','/videos/search?q=berkeley sockets')).status,503,'no API key yet');
+ Object.assign(env,{YOUTUBE_API_KEY:'yt-key'});
+ const yt=stubYouTube({[vid(1)]:{title:'B <one>'},[vid(2)]:{title:'A two',kids:true,duration:'PT4M5S'},[vid(3)]:{title:'C three'}},[vid(3),vid(1),vid(2)]);
+ try{
+  const res=await alice('GET','/videos/search?q='+encodeURIComponent('  Berkeley   SOCKETS '));
+  assert.equal(res.status,200);
+  const {results}=await res.json();
+  assert.deepEqual(results.map((r:FoundVideo)=>r.id),[vid(3),vid(1),vid(2)],'YouTube order, nothing dropped or re-ranked');
+  assert.deepEqual(results[2],{id:vid(2),title:'A two',channel:'Chan '+vid(2),duration:245,madeForKids:true,embeddable:true});
+  assert.equal(results[1].duration,3723);
+  const search=yt.calls[0];
+  assert.deepEqual(Object.fromEntries(['part','type','videoEmbeddable','relevanceLanguage','maxResults','q'].map(k=>[k,search.searchParams.get(k)])),
+   {part:'snippet',type:'video',videoEmbeddable:'true',relevanceLanguage:'en',maxResults:'10',q:'berkeley sockets lecture'});
+  assert.equal(yt.calls[1].searchParams.get('id'),[vid(3),vid(1),vid(2)].join(','),'one videos.list call for the Made-for-Kids lookup');
+  assert.equal((await db.query<{n:number}>('SELECT count(*)::int AS n FROM video')).rows[0].n,3);
+  const again=await (await alice('GET','/videos/search?q=berkeley%20sockets')).json();
+  assert.deepEqual(again.results,results);
+  assert.equal(yt.calls.length,2,'the repeat was served from the cache');
+
+  await db.query("INSERT INTO search_cache (query_norm, results) SELECT 'q'||g, '[]' FROM generate_series(1,79) g");
+  assert.equal((await alice('GET','/videos/search?q=new topic')).status,429,'80 new searches a day at most');
+  assert.equal(yt.calls.length,2);
+  await db.query("DELETE FROM search_cache WHERE query_norm LIKE 'q%'");
+  Object.assign(env,{YOUTUBE_API_KEY:'wrong'});
+  const failed=await alice('GET','/videos/search?q=other topic');
+  assert.equal(failed.status,502);
+  assert.doesNotMatch(await failed.text(),/wrong|yt-key/);
+ }finally{yt.restore()}
+ assert.equal((await alice('GET','/videos/search?q=x')).status,400);
+ assert.equal((await alice('POST','/videos/search?q=xyz',{})).status,405);
+});
+
+test('a student picks one searched video per uncovered topic of their own saved syllabus', async () => {
+ const {db,env,user,report}=await savedSetup();
+ Object.assign(env,{YOUTUBE_API_KEY:'yt-key'});
+ const alice=await user('alice'),bob=await user('bob');
+ const unknown=report.items.findIndex((i:ResolutionItem)=>i.status==='unknown');
+ assert.ok(unknown>=0);
+ const {id}=await (await alice('POST','/syllabi',{title:'CN',report})).json();
+ const picks=()=>alice('GET').then(r=>r.json()).then(list=>list[0].picks);
+ assert.equal((await alice('PUT',`/syllabi/${id}/picks`,{item:unknown,videoId:vid(1)})).status,400,'only a video a search returned');
+ const yt=stubYouTube({[vid(1)]:{title:'Sockets <b>'}},[vid(1)]);
+ try{await alice('GET','/videos/search?q=berkeley sockets')}finally{yt.restore()}
+ assert.equal((await bob('PUT',`/syllabi/${id}/picks`,{item:unknown,videoId:vid(1)})).status,404,'not your syllabus');
+ assert.equal((await alice('PUT',`/syllabi/${id}/picks`,{item:report.items.length,videoId:vid(1)})).status,400);
+ assert.equal((await alice('PUT',`/syllabi/${id}/picks`,{item:unknown,videoId:'bad id"><x'})).status,400);
+ assert.equal((await alice('PUT',`/syllabi/${id}/picks`,{item:unknown,videoId:vid(1)},{origin:'https://evil.test'})).status,403);
+ assert.equal((await alice('PUT',`/syllabi/${id}/picks`,{item:unknown,videoId:vid(1)})).status,204);
+ assert.deepEqual(await picks(),{[unknown]:{id:vid(1),title:'Sockets <b>',channel:'Chan '+vid(1),duration:3723,madeForKids:false}});
+ assert.equal((await alice('PUT',`/syllabi/${id}/picks`,{item:unknown,videoId:null})).status,204);
+ assert.deepEqual(await picks(),{});
+ await alice('PUT',`/syllabi/${id}/picks`,{item:unknown,videoId:vid(1)});
+ assert.equal((await alice('DELETE','/syllabi/'+id)).status,204);
+ assert.equal((await db.query<{n:number}>('SELECT count(*)::int AS n FROM syllabus_pick')).rows[0].n,0,'picks go with their syllabus');
+ assert.equal((await alice('PUT','/syllabi/not-a-uuid/picks',{item:0,videoId:null})).status,404);
+});
+
+test('the daily cron leaves no YouTube API data 28 days old or older', async () => {
+ const {db,env,worker,user,report}=await savedSetup();
+ const alice=await user('alice');
+ const {id}=await (await alice('POST','/syllabi',{title:'CN',report})).json();
+ const age=async(table:string,where:string,days:number)=>db.query(`UPDATE ${table} SET fetched_at=now()-make_interval(days=>${days}) WHERE ${where}`);
+ await db.query(`INSERT INTO video (yt_video_id,title,channel) VALUES ('${vid(1)}','picked','c'),('${vid(2)}','picked, gone from YouTube','c'),('${vid(3)}','not picked','c'),('${vid(4)}','fresh','c')`);
+ await db.query(`INSERT INTO syllabus_pick (syllabus_id,item,yt_video_id) VALUES ($1,0,'${vid(1)}'),($1,1,'${vid(2)}')`,[id]);
+ await db.query(`INSERT INTO search_cache (query_norm,results) VALUES ('old','[]'),('new','[]')`);
+ await age('video',`yt_video_id IN ('${vid(1)}','${vid(3)}')`,21);
+ await age('video',`yt_video_id='${vid(2)}'`,27);
+ await age('search_cache',"query_norm='old'",28);
+ Object.assign(env,{YOUTUBE_API_KEY:'yt-key'});
+ const yt=stubYouTube({[vid(1)]:{title:'picked, renamed'}},[]);
+ try{
+  await worker.scheduled({},env);
+  assert.deepEqual(yt.calls.map(u=>u.searchParams.get('id')?.split(',').sort().join(',')),[[vid(1),vid(2)].join(',')],'one videos.list call for picked stale videos only');
+  // A day later the cron runs again: everything it could not refresh is now at the limit.
+  await db.query("UPDATE video SET fetched_at=fetched_at-interval '1 day'");
+  await worker.scheduled({},env);
+ }finally{yt.restore()}
+ const rows=(await db.query('SELECT yt_video_id, title FROM video ORDER BY yt_video_id')).rows;
+ assert.deepEqual(rows,[{yt_video_id:vid(1),title:'picked, renamed'},{yt_video_id:vid(3),title:'not picked'},{yt_video_id:vid(4),title:'fresh'}]);
+ assert.deepEqual((await db.query('SELECT query_norm FROM search_cache')).rows,[{query_norm:'new'}]);
+ for(const t of ['video','search_cache'])
+  assert.equal((await db.query<{n:number}>(`SELECT count(*)::int AS n FROM ${t} WHERE fetched_at <= now() - interval '28 days'`)).rows[0].n,0,t);
+ const picks=(await (await alice('GET')).json())[0].picks;
+ assert.equal(picks[1].id,vid(2),'a pick keeps its video ID');
+ assert.equal(picks[1].title,null,'but not stale YouTube metadata');
+ // An outage still deletes: a failed refresh never keeps data past the limit.
+ await db.query("UPDATE video SET fetched_at=now()-interval '28 days'");
+ Object.assign(env,{YOUTUBE_API_KEY:'wrong'});
+ await worker.scheduled({},env);
+ assert.equal((await db.query<{n:number}>('SELECT count(*)::int AS n FROM video')).rows[0].n,0);
+});
+
+test('video results and picks render escaped, with YouTube attribution', () => {
+ const html=run('syllabusVideosHTML')([{id:vid(1),title:'<img src=x onerror=alert(1)>',channel:'Ch "1"',duration:65,madeForKids:true,embeddable:true}],4) as string;
+ assert.match(html,/Results from YouTube, in YouTube's order/);
+ assert.match(html,/href="https:\/\/www\.youtube\.com\/t\/terms"/);
+ assert.match(html,/&#60;img src=x onerror=alert\(1\)&#62;/);
+ assert.doesNotMatch(html,/<img src=x/);
+ assert.match(html,/Ch &#34;1&#34; · 1:05 · Made for kids/);
+ assert.match(html,new RegExp('data-pick="'+vid(1)+'" data-item="4"'));
+ assert.doesNotMatch(html,/safe|suitable/i);
+ const page=(picks:unknown)=>run(`(picks=>{const index=buildConceptIndex(studyModules,compilerContent.concepts,'cd');
+  return syllabusReportHTML(resolveSyllabus(['Module Content Hrs','4 Transport Layer 6','4.1 TCP timers, Berkeley Sockets'].join('\\n'),index),index,studyModules,picks)})`)(picks) as string;
+ assert.doesNotMatch(page(null),/data-find/,'an unsaved result cannot keep picks');
+ const saved=page({1:{id:vid(2),title:'</a><script>',channel:'C',duration:3600,madeForKids:false}});
+ assert.equal((saved.match(/data-find=/g)??[]).length,1,'only the uncovered topic offers videos');
+ assert.match(saved,/<b>Your pick<\/b>: <a href="https:\/\/www\.youtube\.com\/watch\?v=video2xxxxx" target="_blank" rel="noopener">&#60;\/a&#62;&#60;script&#62;<\/a> <small>C · 1:00:00<\/small>/);
+ assert.match(saved,/Change video/);
+});

@@ -68,3 +68,8 @@ interface StudyElementById {
  import:HTMLButtonElement; backup:HTMLInputElement; lectureFrame:HTMLIFrameElement;
  youtubeFallback:HTMLAnchorElement; previousLecture:HTMLButtonElement; nextLecture:HTMLButtonElement;
 }
+
+/** WS-F: one YouTube search result, as the API returned it (display only, never ranked or stored past 28 days). */
+interface FoundVideo {id:string;title:string;channel:string;duration:number|null;madeForKids:boolean|null;embeddable:boolean|null}
+/** A student's pick for one topic of a saved syllabus; title and channel are null once the cron has removed stale metadata. */
+interface PickedVideo {id:string;title:string|null;channel:string|null;duration:number|null;madeForKids:boolean|null}

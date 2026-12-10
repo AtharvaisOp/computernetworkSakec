@@ -27,7 +27,19 @@ async function syllabusPdfText(data) {
     }
 }
 const syllabusPdfLooksScanned = (text, pages) => text.replace(/\s/g, '').length < syllabusScannedCharsPerPage * Math.max(1, pages);
-function syllabusReportHTML(report, index, modules) {
+const syllabusDuration = (s) => s === null ? '' : Math.floor(s / 3600) ? Math.floor(s / 3600) + ':' + String(Math.floor(s / 60) % 60).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0') : Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+const syllabusWatch = (id) => 'https://www.youtube.com/watch?v=' + encodeURIComponent(id);
+const syllabusVideoMeta = (v) => [v.channel, syllabusDuration(v.duration), v.madeForKids ? 'Made for kids' : ''].filter(Boolean).map(syllabusEsc).join(' · ');
+/** YouTube's results for one topic, unmodified and in YouTube's order (RULES.md 23). */
+function syllabusVideosHTML(results, item) {
+    return '<p class="muted">Results from YouTube, in YouTube\'s order. Pick one to keep it with this topic. '
+        + '<a href="https://www.youtube.com/t/terms" target="_blank" rel="noopener">YouTube Terms of Service</a></p>'
+        + (results.length ? results.map(v => '<div class="setting syllabusVideo"><img src="https://i.ytimg.com/vi/' + encodeURIComponent(v.id) + '/mqdefault.jpg" alt="" width="120" height="68" loading="lazy">'
+            + '<span><a href="' + syllabusWatch(v.id) + '" target="_blank" rel="noopener">' + syllabusEsc(v.title) + '</a><small class="muted">' + syllabusVideoMeta(v) + '</small></span>'
+            + '<button type="button" data-pick="' + syllabusEsc(v.id) + '" data-item="' + item + '" aria-label="Pick ' + syllabusEsc(v.title) + '">Pick</button></div>').join('')
+            : '<p class="info">YouTube found no videos for this topic.</p>');
+}
+function syllabusReportHTML(report, index, modules, picks = null) {
     const entries = new Map(index.entries.map(e => [e.id, e]));
     const where = (id) => {
         const e = entries.get(id);
@@ -39,15 +51,24 @@ function syllabusReportHTML(report, index, modules) {
     const label = { resolved: 'Matched', ambiguous: 'Choose one', unknown: 'Not on this site yet' };
     const count = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
     const byModule = new Map();
-    for (const item of report.items)
-        byModule.set(item.module, [...(byModule.get(item.module) ?? []), item]);
+    report.items.forEach((item, n) => byModule.set(item.module, [...(byModule.get(item.module) ?? []), [item, n]]));
+    // Only a saved syllabus (picks !== null) can keep picks, so only it offers "Find videos".
+    const videos = (i, n) => {
+        if (!picks || i.status !== 'unknown')
+            return '';
+        const p = picks[n];
+        return (p ? '<small class="resolveStatus picked"><b>Your pick</b>: <a href="' + syllabusWatch(p.id) + '" target="_blank" rel="noopener">' + syllabusEsc(p.title ?? 'YouTube video') + '</a>'
+            + (p.title ? ' <small>' + syllabusVideoMeta(p) + '</small>' : '') + '</small>' : '')
+            + '<span class="syllabusActions"><button type="button" data-find="' + n + '">' + (p ? 'Change video' : 'Find videos') + '</button>'
+            + (p ? '<button type="button" class="quiet" data-unpick="' + n + '">Remove pick</button>' : '') + '</span>';
+    };
     return '<div class="panelHead"><h2>Results</h2></div>'
         + '<p class="info">' + count(report.modules, 'module') + ' · ' + count(report.topics, 'topic') + ' · ' + report.counts.resolved + ' matched · ' + report.counts.ambiguous + ' to choose · ' + report.counts.unknown + ' not on this site yet</p>'
         + report.warnings.map(w => '<p class="info syllabusWarning" role="alert">' + syllabusEsc(w) + '</p>').join('')
-        + [...byModule].map(([n, items]) => '<div class="block"><h3>Module ' + n + '</h3>' + items.map(i => '<div class="setting syllabusItem"><span>' + (i.code ? '<b>' + syllabusEsc(i.code) + '</b> ' : '') + syllabusEsc(i.phrase) + '</span>'
+        + [...byModule].map(([m, items]) => '<div class="block"><h3>Module ' + m + '</h3>' + items.map(([i, n]) => '<div class="setting syllabusItem"><span>' + (i.code ? '<b>' + syllabusEsc(i.code) + '</b> ' : '') + syllabusEsc(i.phrase) + '</span>'
             + '<small class="resolveStatus ' + i.status + '"><b>' + label[i.status] + '</b>'
             + (i.status === 'resolved' ? ': ' + where(i.matches[0].id) : i.status === 'ambiguous' ? ': ' + i.matches.map(m => where(m.id)).join(' / ') : '')
-            + '</small></div>').join('') + '</div>').join('');
+            + '</small>' + videos(i, n) + '</div>' + (picks && i.status === 'unknown' ? '<div class="syllabusVideos" id="syllabusVideos' + n + '" hidden></div>' : '')).join('') + '</div>').join('');
 }
 function syllabusSavedHTML(saved) {
     return saved.map(s => '<div class="setting syllabusItem"><span><b>' + syllabusEsc(s.title) + '</b> <small class="muted">' + syllabusEsc(new Date(s.savedAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }))
@@ -70,10 +91,12 @@ function mountSyllabusPage(root, getIndex, modules, account) {
     const status = mustQuery('#syllabusStatus', root), out = mustQuery('#syllabusReport', root);
     const saveBox = mustQuery('#syllabusSave', root), title = mustQuery('#syllabusTitle', root);
     const savedBox = mustQuery('#syllabusSaved', root), savedList = mustQuery('#syllabusSavedList', root);
-    let current = null, saved = [];
+    let current = null, saved = [], openId = '';
     const api = (method, path, body) => fetch(path, { method, credentials: 'same-origin',
         headers: { 'X-Notebook-Account': account, ...(body ? { 'Content-Type': 'application/json' } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) });
-    const show = (report) => { const index = getIndex(); out.innerHTML = syllabusReportHTML(report, index, modules); };
+    const show = (report, picks = null) => { const index = getIndex(); out.innerHTML = syllabusReportHTML(report, index, modules, picks); };
+    const showOpen = () => { const s = saved.find(x => x.id === openId); if (s)
+        show(s.report, s.picks); };
     const loadSaved = async () => {
         if (!account)
             return;
@@ -96,6 +119,7 @@ function mountSyllabusPage(root, getIndex, modules, account) {
             return;
         }
         current = resolveSyllabus(text.value, getIndex());
+        openId = '';
         show(current);
         saveBox.hidden = !account;
         status.textContent = 'Done. Nothing left this device.' + (account ? '' : ' Sign in to save results.');
@@ -131,9 +155,10 @@ function mountSyllabusPage(root, getIndex, modules, account) {
             return;
         if (button.dataset.open) {
             current = null;
+            openId = item.id;
             saveBox.hidden = true;
-            show(item.report);
-            status.textContent = 'Showing saved "' + item.title + '".';
+            showOpen();
+            status.textContent = 'Showing saved "' + item.title + '". Topics not on this site can get a video from YouTube.';
             out.scrollIntoView({ block: 'start' });
             return;
         }
@@ -141,7 +166,45 @@ function mountSyllabusPage(root, getIndex, modules, account) {
             return;
         const res = await api('DELETE', '/syllabi/' + encodeURIComponent(item.id)).catch(() => null);
         status.textContent = res?.ok ? 'Deleted "' + item.title + '".' : 'Could not delete. Try again.';
+        if (res?.ok && openId === item.id) {
+            openId = '';
+            out.replaceChildren();
+        }
         await loadSaved();
+    };
+    out.onclick = async (e) => {
+        const button = e.target instanceof Element ? e.target.closest('button[data-find],button[data-pick],button[data-unpick]') : null;
+        const open = saved.find(s => s.id === openId);
+        if (!button || !open)
+            return;
+        if (button.dataset.find) {
+            const n = Number(button.dataset.find), box = mustQuery('#syllabusVideos' + n, out);
+            box.hidden = false;
+            box.textContent = 'Searching YouTube…';
+            try {
+                const res = await api('GET', '/videos/search?q=' + encodeURIComponent(open.report.items[n].phrase));
+                const data = await res.json();
+                if (!res.ok || !data.results) {
+                    box.innerHTML = '<p class="info">' + syllabusEsc(data.error ?? 'Video search failed. Try again later.') + '</p>';
+                    return;
+                }
+                box.innerHTML = syllabusVideosHTML(data.results, n);
+            }
+            catch {
+                box.innerHTML = '<p class="info">Video search failed. Check your connection.</p>';
+            }
+            return;
+        }
+        const n = Number(button.dataset.pick ? button.dataset.item : button.dataset.unpick);
+        const res = await api('PUT', '/syllabi/' + encodeURIComponent(open.id) + '/picks', { item: n, videoId: button.dataset.pick ?? null }).catch(() => null);
+        if (!res?.ok) {
+            status.textContent = res ? ((await res.json().catch(() => ({}))).error ?? 'Could not save the pick.') : 'Could not save the pick. Check your connection.';
+            return;
+        }
+        status.textContent = button.dataset.pick ? 'Saved your pick for "' + open.report.items[n].phrase + '".' : 'Removed the pick.';
+        await loadSaved();
+        showOpen();
+        mustQuery('[data-find="' + n + '"]', out).focus();
     };
     void loadSaved();
     mustQuery('#syllabusRun', root).onclick = run;
