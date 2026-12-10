@@ -30,7 +30,7 @@ const pagePolicy=[
  "style-src 'self' 'unsafe-inline'",
  "img-src 'self' https://i.ytimg.com",
  "connect-src 'self'",
- "frame-src https://www.youtube.com",
+ "frame-src https://www.youtube.com https://www.youtube-nocookie.com",
  "object-src 'none'",
  "base-uri 'none'",
  "form-action 'none'"
@@ -131,6 +131,7 @@ async function savedSyllabi(request:Request,url:URL,env:Environment,user:string)
 // WS-F: YouTube Data API. Results are shown unmodified, in YouTube's order; nothing is ranked or filtered.
 // API data is display-only and is refreshed or deleted before it is ytMaxAgeDays old (policy limit: 30).
 const ytSearchDailyCap=80; // 100 units each: 8,000 of the default 10,000 daily units, leaving room for videos.list
+const ytUserDailyCap=15; // new (uncached) searches per student per day, so one account cannot use the whole cap
 const ytMaxAgeDays=28,ytRefreshDays=20;
 const ytSeconds=(iso:unknown)=>{const m=/^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/.exec(String(iso??''));return m?Number(m[1]??0)*3600+Number(m[2]??0)*60+Number(m[3]??0):null};
 async function ytGet(env:Environment,path:string,params:Record<string,string>):Promise<any>{
@@ -165,7 +166,8 @@ async function findVideos(request:Request,url:URL,env:Environment,user:string):P
  try{return await withDb(env,async db=>{
   const hit=(await db.query('SELECT results FROM search_cache WHERE query_norm=$1 AND fetched_at > now() - make_interval(days => $2)',[q,ytMaxAgeDays])).rows[0];
   if(hit)return reply({results:hit.results});
-  // shortcut: one global cap, not per user; add per-user limits if one account starts using most of it.
+  if(Number((await db.query("SELECT count(*) AS n FROM video_search WHERE user_id=$1 AND searched_at > now() - interval '1 day'",[user])).rows[0].n)>=ytUserDailyCap)
+   return reply({error:'You have used today\'s '+ytUserDailyCap+' video searches. Try again tomorrow.'},429);
   if(Number((await db.query("SELECT count(*) AS n FROM search_cache WHERE fetched_at > now() - interval '1 day'")).rows[0].n)>=ytSearchDailyCap)
    return reply({error:'Video search has reached today\'s limit. Try again tomorrow.'},429);
   const found:any[]=(await ytGet(env,'search',{part:'snippet',type:'video',videoEmbeddable:'true',relevanceLanguage:'en',maxResults:'10',q:q+' lecture'})).items??[];
@@ -173,18 +175,30 @@ async function findVideos(request:Request,url:URL,env:Environment,user:string):P
   const details=await ytDetails(env,ids);
   const results=ids.map(id=>ytVideo(id,details.get(id),found.find(f=>f.id.videoId===id)?.snippet));
   await ytStore(db,results);
+  await db.query('INSERT INTO video_search (user_id) VALUES ($1)',[user]);
   await db.query(`INSERT INTO search_cache (query_norm, results, fetched_at) VALUES ($1,$2::jsonb,now())
    ON CONFLICT (query_norm) DO UPDATE SET results=EXCLUDED.results, fetched_at=now()`,[q,JSON.stringify(results)]);
   return reply({results});
  })}catch{return reply({error:'Video search failed. Try again later.'},502)}
 }
+/** Curated lecture videos YouTube marks Made for Kids; the player embeds those without its tracking API. Public, like the lectures. */
+async function kidsVideos(request:Request,env:Environment):Promise<Response>{
+ const reply=(value:unknown,status=200)=>Response.json(value,{status,headers:{...safeHeaders,'cache-control':status===200?'public, max-age=3600':'no-store'}});
+ if(request.method!=='GET')return reply({},405);
+ try{return await withDb(env,async db=>reply({madeForKids:(await db.query(
+  'SELECT DISTINCT v.yt_video_id FROM video v JOIN playlist_item p ON p.yt_video_id=v.yt_video_id WHERE v.made_for_kids')).rows.map(r=>r.yt_video_id)}))}
+ catch{return reply({error:'Storage unavailable'},503)}
+}
 /** Daily cron: no YouTube API data reaches ytMaxAgeDays in the database (RULES.md 24). */
 async function refreshYouTube(env:Environment){
  await withDb(env,async db=>{
   await db.query('DELETE FROM search_cache WHERE fetched_at <= now() - make_interval(days => $1)',[ytMaxAgeDays]);
-  // Picked videos are refreshed; the rest were only needed while their search was cached.
-  const ids=(await db.query(`SELECT v.yt_video_id FROM video v WHERE v.fetched_at <= now() - make_interval(days => $1)
-   AND EXISTS (SELECT 1 FROM syllabus_pick p WHERE p.yt_video_id=v.yt_video_id) LIMIT 5000`,[ytRefreshDays])).rows.map(r=>r.yt_video_id as string);
+  await db.query("DELETE FROM video_search WHERE searched_at <= now() - interval '2 days'");
+  // Every video the app embeds (curated lectures) or a student picked gets its Made-for-Kids status looked up (RULES.md 25)
+  // and refreshed; other search results were only needed while their search was cached.
+  const ids=(await db.query(`SELECT id FROM (SELECT yt_video_id AS id FROM syllabus_pick UNION SELECT yt_video_id FROM playlist_item) x
+   WHERE id ~ '^[A-Za-z0-9_-]{11}$' AND NOT EXISTS (SELECT 1 FROM video v WHERE v.yt_video_id=x.id AND v.fetched_at > now() - make_interval(days => $1))
+   LIMIT 5000`,[ytRefreshDays])).rows.map(r=>r.id as string);
   if(ids.length&&env.YOUTUBE_API_KEY){
    try{const details=await ytDetails(env,ids);await ytStore(db,[...details].map(([id,v])=>ytVideo(id,v)))}
    catch{} // the delete below still runs, so a failed refresh can only remove data, never keep it too long
@@ -291,6 +305,8 @@ export default {async fetch(request:Request,env:Environment):Promise<Response>{
  // Saved syllabi need Postgres, so ChatGPT Sites mode serves them as unknown paths.
  if(google&&(url.pathname==='/syllabi'||url.pathname.startsWith('/syllabi/')))return savedSyllabi(request,url,env,user);
  if(google&&url.pathname==='/videos/search')return findVideos(request,url,env,user);
+ // ChatGPT Sites mode has no lookups: an empty list, so the player's request does not 404 on every page.
+ if(url.pathname==='/videos/kids')return google?kidsVideos(request,env):Response.json({madeForKids:[]},{headers:{...safeHeaders,'cache-control':'public, max-age=3600'}});
  if(url.pathname!=='/progress'){
   if(!['GET','HEAD'].includes(request.method))return new Response(null,{status:405,headers:{...safeHeaders,allow:'GET, HEAD'}});
   const path=url.pathname==='/'?'/index.html':(assetAliases[url.pathname]??url.pathname);

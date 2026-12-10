@@ -86,9 +86,10 @@ function youtubeWatch(l:Lecture,position=0){
  if(start)url.searchParams.set('t',start+'s');
  return url.href;
 }
-function youtubeEmbed(l:Lecture,origin:string,position=0){
- const url=new URL('https://www.youtube.com/embed/'+encodeURIComponent(l.id));
- url.search=new URLSearchParams({enablejsapi:'1',origin,playsinline:'1',start:String(playbackStart(l,position))}).toString();
+// madeForKids (RULES.md 25): the no-cookie host and no player API, so nothing about the viewer is tracked.
+function youtubeEmbed(l:Lecture,origin:string,position=0,madeForKids=false){
+ const url=new URL('https://www.'+(madeForKids?'youtube-nocookie':'youtube')+'.com/embed/'+encodeURIComponent(l.id));
+ url.search=new URLSearchParams({...(madeForKids?{}:{enablejsapi:'1',origin}),playsinline:'1',start:String(playbackStart(l,position))}).toString();
  if(l.endSeconds!=null)url.searchParams.set('end',String(l.endSeconds));
  return url.href;
 }
