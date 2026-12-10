@@ -279,3 +279,56 @@ test('video results and picks render escaped, with YouTube attribution', () => {
  assert.match(saved,/<b>Your pick<\/b>: <a href="https:\/\/www\.youtube\.com\/watch\?v=video2xxxxx" target="_blank" rel="noopener">&#60;\/a&#62;&#60;script&#62;<\/a> <small>C · 1:00:00<\/small>/);
  assert.match(saved,/Change video/);
 });
+
+// WS-F slice 2: Made-for-Kids lookup for every embedded lecture, tracking off for those, per-student search cap.
+test('the cron looks up Made-for-Kids for every curated lecture and the player list exposes only those', async () => {
+ const {db,env,worker}=await savedSetup();
+ const {loadContent,seed}=await import('../scripts/seed/seed.cjs');
+ await seed(db as never,loadContent());
+ const curated=(await db.query<{id:string}>('SELECT DISTINCT yt_video_id AS id FROM playlist_item ORDER BY 1')).rows.map(r=>r.id);
+ assert.ok(curated.length>50);
+ const kids=curated[3];
+ Object.assign(env,{YOUTUBE_API_KEY:'yt-key'});
+ const yt=stubYouTube(Object.fromEntries(curated.map(id=>[id,{title:'T '+id,kids:id===kids}])),[]);
+ try{
+  await worker.scheduled({},env);
+  assert.equal(yt.calls.length,Math.ceil(curated.length/50),'50 IDs per videos.list call');
+  await worker.scheduled({},env);
+  assert.equal(yt.calls.length,Math.ceil(curated.length/50),'fresh lookups are not repeated');
+ }finally{yt.restore()}
+ assert.equal((await db.query<{n:number}>('SELECT count(*)::int AS n FROM video WHERE made_for_kids IS NOT NULL')).rows[0].n,curated.length);
+ const res=await worker.fetch(new Request('https://planner.test/videos/kids'),env);
+ assert.equal(res.status,200);
+ assert.match(res.headers.get('cache-control')??'',/public/);
+ assert.deepEqual(await res.json(),{madeForKids:[kids]});
+ assert.deepEqual(await (await worker.fetch(new Request('https://planner.test/videos/kids'),{})).json(),{madeForKids:[]},'ChatGPT Sites mode: an empty list');
+});
+
+test('Made-for-Kids lectures embed from the no-cookie host without the player API', () => {
+ const lecture=run('studyModules.m3.lectures[0]') as Lecture;
+ const normal=new URL(run('youtubeEmbed')(lecture,'https://planner.test',0));
+ const kids=new URL(run('youtubeEmbed')(lecture,'https://planner.test',0,true));
+ assert.equal(normal.hostname,'www.youtube.com');
+ assert.equal(normal.searchParams.get('enablejsapi'),'1');
+ assert.equal(kids.hostname,'www.youtube-nocookie.com');
+ assert.equal(kids.searchParams.get('enablejsapi'),null);
+ assert.equal(kids.searchParams.get('origin'),null);
+ assert.equal(kids.pathname,normal.pathname);
+ assert.equal(kids.searchParams.get('start'),normal.searchParams.get('start'));
+});
+
+test('each student gets at most 15 new video searches a day; cached ones are free', async () => {
+ const {env,user}=await savedSetup();
+ Object.assign(env,{YOUTUBE_API_KEY:'yt-key'});
+ const alice=await user('alice'),bob=await user('bob');
+ const yt=stubYouTube({[vid(1)]:{title:'one'}},[vid(1)]);
+ try{
+  for(let i=0;i<15;i++)assert.equal((await alice('GET','/videos/search?q=topic '+i)).status,200);
+  assert.equal((await alice('GET','/videos/search?q=topic 0')).status,200,'a cached search does not count');
+  const over=await alice('GET','/videos/search?q=topic 99');
+  assert.equal(over.status,429);
+  assert.match((await over.json()).error,/15 video searches/);
+  assert.equal((await bob('GET','/videos/search?q=topic 99')).status,200,'other students are unaffected');
+  assert.equal(yt.calls.filter(u=>u.pathname.endsWith('/search')).length,16);
+ }finally{yt.restore()}
+});
