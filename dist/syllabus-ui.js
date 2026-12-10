@@ -29,6 +29,15 @@ async function syllabusPdfText(data) {
 const syllabusPdfLooksScanned = (text, pages) => text.replace(/\s/g, '').length < syllabusScannedCharsPerPage * Math.max(1, pages);
 const syllabusDuration = (s) => s === null ? '' : Math.floor(s / 3600) ? Math.floor(s / 3600) + ':' + String(Math.floor(s / 60) % 60).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0') : Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
 const syllabusWatch = (id) => 'https://www.youtube.com/watch?v=' + encodeURIComponent(id);
+// Picks keep no playback position, so they play without the player API from the no-cookie host: nothing is tracked.
+const syllabusEmbed = (id) => 'https://www.youtube-nocookie.com/embed/' + encodeURIComponent(id) + '?playsinline=1';
+/** Dialog body for playing a student's pick inside the site. */
+function syllabusPlayerHTML(phrase, p) {
+    return '<div class="eyebrow">Your pick · ' + syllabusEsc(phrase) + '</div><h2 id="pickTitle" tabindex="-1">' + syllabusEsc(p.title ?? 'YouTube video') + '</h2>'
+        + '<iframe id="pickFrame" src="' + syllabusEsc(syllabusEmbed(p.id)) + '" title="' + syllabusEsc((p.title ?? 'Video') + ' · YouTube video player') + '" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>'
+        + (p.title ? '<p class="muted">' + syllabusVideoMeta(p) + '</p>' : '')
+        + '<p><a class="quiet" href="' + syllabusWatch(p.id) + '" target="_blank" rel="noopener">Open on YouTube</a></p>';
+}
 const syllabusVideoMeta = (v) => [v.channel, syllabusDuration(v.duration), v.madeForKids ? 'Made for kids' : ''].filter(Boolean).map(syllabusEsc).join(' · ');
 /** YouTube's results for one topic, unmodified and in YouTube's order (RULES.md 23). */
 function syllabusVideosHTML(results, item) {
@@ -59,7 +68,7 @@ function syllabusReportHTML(report, index, modules, picks = null) {
         const p = picks[n];
         return (p ? '<small class="resolveStatus picked"><b>Your pick</b>: <a href="' + syllabusWatch(p.id) + '" target="_blank" rel="noopener">' + syllabusEsc(p.title ?? 'YouTube video') + '</a>'
             + (p.title ? ' <small>' + syllabusVideoMeta(p) + '</small>' : '') + '</small>' : '')
-            + '<span class="syllabusActions"><button type="button" data-find="' + n + '">' + (p ? 'Change video' : 'Find videos') + '</button>'
+            + '<span class="syllabusActions">' + (p ? '<button type="button" data-play="' + n + '">Play</button>' : '') + '<button type="button" data-find="' + n + '">' + (p ? 'Change video' : 'Find videos') + '</button>'
             + (p ? '<button type="button" class="quiet" data-unpick="' + n + '">Remove pick</button>' : '') + '</span>';
     };
     return '<div class="panelHead"><h2>Results</h2></div>'
@@ -173,10 +182,22 @@ function mountSyllabusPage(root, getIndex, modules, account) {
         await loadSaved();
     };
     out.onclick = async (e) => {
-        const button = e.target instanceof Element ? e.target.closest('button[data-find],button[data-pick],button[data-unpick]') : null;
+        const button = e.target instanceof Element ? e.target.closest('button[data-find],button[data-pick],button[data-unpick],button[data-play]') : null;
         const open = saved.find(s => s.id === openId);
         if (!button || !open)
             return;
+        if (button.dataset.play) {
+            const n = Number(button.dataset.play), pick = open.picks[n];
+            if (!pick)
+                return;
+            modal(syllabusPlayerHTML(open.report.items[n].phrase, pick));
+            const dialog = mustQuery('#dialog');
+            dialog.classList.add('playerDialog');
+            // Closing removes the iframe with the rest of the dialog body, which stops playback.
+            dialog.addEventListener('close', () => { dialog.classList.remove('playerDialog'); mustQuery('#dialogBody').replaceChildren(); button.focus(); }, { once: true });
+            mustQuery('#pickTitle').focus({ preventScroll: true });
+            return;
+        }
         if (button.dataset.find) {
             const n = Number(button.dataset.find), box = mustQuery('#syllabusVideos' + n, out);
             box.hidden = false;
